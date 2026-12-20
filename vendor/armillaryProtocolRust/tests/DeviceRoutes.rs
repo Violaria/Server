@@ -32,7 +32,8 @@ fn DeviceListenerDoesNotAdmitOperatorCalls() {
         "RevokeDevice",
         "SetDevicePrograms",
         "DeleteDevice",
-        "DeleteFolder",
+        "UnmountFolder",
+        "MountFolder",
         "ListTransfers",
         "GetTransfer",
     ] {

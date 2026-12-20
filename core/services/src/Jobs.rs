@@ -151,7 +151,11 @@ pub struct JobManager {
     Gate: Mutex<()>,
     Tasks: TaskTracker,
     Shutdown: CancellationToken,
+    /// Wakes the adoption retry for unresolved bound Jobs.
+    Readopt: tokio::sync::Notify,
 }
+/// Between two adoption attempts for unresolved bound Jobs.
+const ReadoptionPeriod: Duration = Duration::from_secs(10);
 impl JobManager {
     /// Wakes parked workflows. Timers and deadlines are read every `every`; a
     /// delivered signal is a step change and wakes its workflow at once.
@@ -345,6 +349,7 @@ impl JobManager {
             Gate: Mutex::new(()),
             Tasks: TaskTracker::new(),
             Shutdown: CancellationToken::new(),
+            Readopt: tokio::sync::Notify::new(),
         }))
     }
     fn Registered(&self, Kind: &str, Input: &Value) -> Result<&Registered> {
@@ -687,6 +692,12 @@ impl JobManager {
         *Reported = Some(Reason);
         Ok(())
     }
+    /// Whether the Job's executor reads `error` as the end of its execution.
+    fn Ended(&self, Job: &JobView, Error: &Fault) -> bool {
+        self.Registry
+            .get(&Job.Preview.Job.Kind)
+            .is_some_and(|Entry| Entry.Executor.Ended(Error))
+    }
     async fn RegisteredForJob(&self, Job: &JobView) -> Result<&Registered> {
         let Entry = self.Registered(&Job.Preview.Job.Kind, &Job.Preview.Job.Input)?;
         let Class = self
@@ -966,7 +977,15 @@ impl JobManager {
             JobState::Running | JobState::ReconcileRequired
         ) && self.Store.JobBinding(Session, Id).await?.is_some()
         {
-            self.StopBound(Session, Id).await?;
+            match self.StopBound(Session, Id).await {
+                Ok(()) => {}
+                Err(Error) if self.Ended(&Job, &Error) => {}
+                Err(Error) => return Err(Error),
+            }
+            // Adoption follows the stopped execution and records its end.
+            if Job.Summary.State == JobState::ReconcileRequired {
+                self.Readopt.notify_one();
+            }
         }
         Ok(Job)
     }
@@ -1158,6 +1177,7 @@ impl JobManager {
             .map(|Name| {
                 let Start = Name == "StartJob";
                 ToolSpec {
+                    Freeform: None,
                     Name: Name.into(),
                     Description: if Start {
                         StartDescription.clone()
@@ -1204,6 +1224,7 @@ impl JobManager {
         Tools.extend(Phones::Specs(&Actions));
         if let Some(Description) = &PhoneDescription {
             Tools.push(ToolSpec {
+                Freeform: None,
                 Name: ListPhones.into(),
                 Description: Description.clone(),
                 InputSchema: json!({"type":"object","properties":{},"additionalProperties":false}),
@@ -1228,6 +1249,7 @@ impl JobManager {
             })
         {
             Tools.push(ToolSpec {
+                Freeform: None,
                 Name: ListDevices.into(),
                 Description: Description.clone(),
                 InputSchema: json!({"type":"object","properties":{},"additionalProperties":false}),

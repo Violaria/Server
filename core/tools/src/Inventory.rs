@@ -8,6 +8,7 @@ pub(crate) use ArmillaryServerPorts::DeferredTools::SearchTool;
 
 pub(crate) fn Specification() -> ToolSpec {
     ToolSpec {
+        Freeform: None,
         Name: Name.into(),
         Description: "List the tools authorized for this execution.".into(),
         InputSchema: json!({"type":"object","additionalProperties":false}),
@@ -30,6 +31,7 @@ pub(crate) fn Specification() -> ToolSpec {
 
 pub(crate) fn SearchSpecification() -> ToolSpec {
     ToolSpec {
+        Freeform: None,
         Name: SearchTool.into(),
         Description: "Find deferred tools. A deferred tool is known by its name alone until this tool returns its definition; from then on it can be called. The query is `select:` followed by tool names separated by commas, or words to look for in names and descriptions.".into(),
         InputSchema: json!({"type":"object","additionalProperties":false,"required":["Query"],

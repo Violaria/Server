@@ -94,6 +94,7 @@ fn Message(CallId: &str, Index: usize, Value: &ModelCallMessage) -> Message {
 
 fn Tool(Value: &ModelCallTool) -> ArmillaryServerPorts::ToolSpec {
     ArmillaryServerPorts::ToolSpec {
+        Freeform: None,
         Name: Value.Name.clone(),
         Description: Value.Description.clone(),
         InputSchema: Value.InputSchema.clone(),

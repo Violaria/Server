@@ -12,6 +12,7 @@ pub(crate) fn Spec(Description: &str) -> ToolSpec {
         ["TaskMemoInput"]
         .clone();
     ToolSpec {
+        Freeform: None,
         Name: Tool.into(),
         ImplementationDigest: Digest(
             &ArmillaryServerPorts::StableJson::ToVec(

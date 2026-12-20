@@ -170,6 +170,7 @@ impl Workers {
         self.Entries
             .values()
             .map(|Entry| ToolSpec {
+                Freeform: None,
                 Name: Entry.Config.Capability.Id.clone(),
                 Description: Entry.Config.Description.clone(),
                 InputSchema: Entry.Config.Capability.InputSchema.clone(),
@@ -201,6 +202,7 @@ impl Workers {
             .validate(&Call.Arguments)
             .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
         Ok(ToolSpec {
+            Freeform: None,
             Name: Call.Name.clone(),
             Description: Entry.Config.Description.clone(),
             InputSchema: Entry.Config.Capability.InputSchema.clone(),

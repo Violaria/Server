@@ -13,6 +13,7 @@ struct Tools;
 impl ToolHost for Tools {
     fn Describe(&self) -> Vec<ToolSpec> {
         vec![ToolSpec {
+            Freeform: None,
             Attributes: ArmillaryServerPorts::ToolAttributePolicy::Plain("Read"),
             Name: "Read".into(),
             Description: "Read fixture".into(),

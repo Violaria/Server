@@ -18,7 +18,7 @@ impl Store {
             StateEvent(&mut Transaction, &Session, &Id, "Expired").await?;
         }
         // Exclude busy owners before LIMIT so they cannot starve other Sessions.
-        let Rows=sqlx::query("SELECT c.* FROM SessionCrons c JOIN Sessions s ON s.Id=c.SessionId WHERE c.State='Scheduled' AND c.NextMs<=? AND s.State='Active' AND NOT EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=s.Id AND r.State IN ('Queued','Running','AwaitingPermission')) AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) AND NOT EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending' AND json_extract(i.Source,'$.TaskId')=c.Id) AND (SELECT COUNT(*) FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending')<100 ORDER BY c.NextMs,c.Ordinal LIMIT 100")
+        let Rows=sqlx::query("SELECT c.* FROM SessionCrons c JOIN Sessions s ON s.Id=c.SessionId WHERE c.State='Scheduled' AND c.NextMs<=? AND s.State='Active' AND NOT EXISTS(SELECT 1 FROM Folders f WHERE f.Id=s.WorkspaceId AND f.Unmounted=1) AND NOT EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=s.Id AND r.State IN ('Queued','Running','AwaitingPermission')) AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) AND NOT EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending' AND json_extract(i.Source,'$.TaskId')=c.Id) AND (SELECT COUNT(*) FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending')<100 ORDER BY c.NextMs,c.Ordinal LIMIT 100")
             .bind(Now).fetch_all(&mut **Transaction).await.map_err(Database)?;
         for Row in Rows {
             let (Id, Session): (String, String) = (Row.get("Id"), Row.get("SessionId"));

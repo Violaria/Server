@@ -277,17 +277,37 @@ async fn AFolderWithoutSessionsIsForgottenAndOneWithSessionsIsInUse() {
         Counts(Store.Devices("p").await.unwrap()),
         [("D:\\Temp".into(), 0), ("D:\\Workspace".into(), 1)]
     );
-    let InUse = Store
-        .DeleteFolder(DeviceId, "folder.used")
+    // A folder with Sessions is kept unmounted, and mounted again.
+    assert!(Store.UnmountFolder(DeviceId, "folder.used").await.unwrap());
+    assert_eq!(
+        Store
+            .Folder("folder.used")
+            .await
+            .unwrap()
+            .unwrap()
+            .Unmounted,
+        Some(true)
+    );
+    assert!(
+        Store
+            .UnmountedFolders()
+            .await
+            .unwrap()
+            .contains("folder.used")
+    );
+    let Mounted = Store
+        .MountFolder(DeviceId, "folder.used")
         .await
-        .unwrap_err();
-    assert_eq!(InUse.Code, "Folder.InUse");
+        .unwrap()
+        .unwrap();
+    assert_eq!(Mounted.Unmounted, None);
     // A closed Session still keeps the device of its folder.
     let Kept = Store.DeleteDevice(DeviceId).await.unwrap_err();
     assert_eq!(Kept.Code, "Folder.InUse");
-    // A folder of another device is not this device's to forget.
-    assert!(!Store.DeleteFolder("b", "folder.spare").await.unwrap());
-    assert!(Store.DeleteFolder(DeviceId, "folder.spare").await.unwrap());
+    // A folder of another device is not this device's to unmount; one
+    // without Sessions is forgotten.
+    assert!(!Store.UnmountFolder("b", "folder.spare").await.unwrap());
+    assert!(Store.UnmountFolder(DeviceId, "folder.spare").await.unwrap());
     assert_eq!(
         Counts(Store.Devices("p").await.unwrap()),
         [("D:\\Workspace".into(), 1)]
@@ -410,6 +430,14 @@ async fn PhoneIdentitiesBelongToOneNodeAndEnrollment() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Db = Connect(Dir.path()).await;
+    sqlx::raw_sql(concat!(
+        include_str!("../schema/rollback/63-FolderUnmount.sql"),
+        "\n",
+        include_str!("../schema/rollback/62-AdministratorPhones.sql")
+    ))
+    .execute(&Db)
+    .await
+    .unwrap();
     sqlx::raw_sql(include_str!("../schema/rollback/61-Phones.sql"))
         .execute(&Db)
         .await

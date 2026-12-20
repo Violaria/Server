@@ -8,6 +8,7 @@ pub mod Attempts;
 pub mod Authority;
 mod JobResources;
 pub mod Limits;
+pub mod Patch;
 mod Resources;
 pub use Resources::Rates::{GatewayAdmission, RateCharge};
 pub mod SkillFiles;
@@ -91,6 +92,7 @@ pub fn ValidatePreview(Preview: &ToolPreview) -> Result<()> {
         ToolPreview::JobInteraction(Preview) => json!(Preview.JobInteraction),
         ToolPreview::Mail(Preview) => json!(Preview.Mail),
         ToolPreview::Phone(Preview) => json!(Preview.Phone),
+        ToolPreview::Patch(Preview) => json!(Preview.Patch),
     };
     if Preview.Digest() != HashBytes(&crate::StableJson::ToVec(&Body).expect("JSON value")) {
         return Err(Fault::New(

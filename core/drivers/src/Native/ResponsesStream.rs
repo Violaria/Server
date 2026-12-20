@@ -182,6 +182,43 @@ fn Projection(Response: &Value, Tools: &BTreeSet<String>) -> Result<Message> {
                     NativeTool: None,
                 });
             }
+            Some("custom_tool_call") => {
+                if !Complete
+                    || Item
+                        .get("status")
+                        .is_some_and(|Status| Status != "completed")
+                {
+                    return Err(Invalid(
+                        "Incomplete Responses custom tool call cannot execute",
+                    ));
+                }
+                let Id = Text(&Item["call_id"])?;
+                let Name = Text(&Item["name"])?;
+                if Id.is_empty()
+                    || Id.len() > 256
+                    || Name.is_empty()
+                    || Name.len() > 256
+                    || !Ids.insert(Id.to_owned())
+                    || Ids.len() > 32
+                {
+                    return Err(Invalid(
+                        "Invalid or duplicate Responses custom tool call identity",
+                    ));
+                }
+                // A grammar tool's text is its single Input argument.
+                Message.Blocks.push(ContentBlock {
+                    Kind: "ToolCall".into(),
+                    Text: None,
+                    ToolCall: Some(ToolCall {
+                        Id: Id.into(),
+                        Name: Name.into(),
+                        Arguments: json!({"Input": Text(&Item["input"])?}),
+                    }),
+                    ToolResult: None,
+                    Artifact: None,
+                    NativeTool: None,
+                });
+            }
             _ => {
                 return Err(Invalid(
                     "Responses output requires an implemented native tool or media profile",

@@ -142,6 +142,20 @@ pub fn Covering<'a>(
             })
         });
     }
+    // A patch is covered when the rule covers every file it changes.
+    if let Some(ToolPreview::Patch(Patch)) = Preview {
+        return Find(&Call.Name, &|Rule| {
+            Rule.Path.as_ref().is_some_and(|Pattern| {
+                Patch.Patch.Changes.iter().all(|Change| {
+                    MatchesPath(Pattern, &Change.Path)
+                        && Change
+                            .MoveTo
+                            .as_ref()
+                            .is_none_or(|Target| MatchesPath(Pattern, Target))
+                })
+            })
+        });
+    }
     let Some(ToolPreview::FileChange(File)) = Preview else {
         return None;
     };

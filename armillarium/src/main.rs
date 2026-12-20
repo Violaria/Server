@@ -107,17 +107,6 @@ enum Command {
 #[derive(Subcommand)]
 #[command(rename_all = "kebab-case")]
 enum LoginAction {
-    /// Grant an existing administrator and its key read and management of all mobile terminals.
-    GrantMobileDirectory {
-        /// For an existing directory administrator, also enable mobile use and control.
-        #[arg(long)]
-        Interaction: bool,
-        #[arg(long, value_name = "FILE", help = ConfigHelp)]
-        Config: Option<PathBuf>,
-        /// Existing web console account that will receive mobile access.
-        #[arg(long, value_name = "NAME")]
-        Account: String,
-    },
     /// Create an account, or replace its key and password; the password is read from the terminal.
     Set {
         #[arg(long, value_name = "FILE", help = ConfigHelp)]
@@ -378,59 +367,9 @@ async fn Interrupted() {
         eprintln!("server.signal: {Error}");
     }
 }
-async fn GrantMobileDirectory(
-    Interaction: bool,
-    Config: Option<PathBuf>,
-    Account: String,
-) -> ArmillaryServerPorts::Result<()> {
-    let Config = Config::Read(&Config::Path(Config)?).await?;
-    let Logins = Armillarium::ReadLogins(&Armillarium::LoginFile(&Config)).await?;
-    let Login = Logins.Accounts.get(&Account).ok_or_else(|| {
-        ArmillaryServerPorts::Fault::New("Login.Missing", "Account does not exist")
-    })?;
-    if Logins
-        .Accounts
-        .values()
-        .filter(|L| L.KeyId == Login.KeyId)
-        .count()
-        != 1
-    {
-        return Err(ArmillaryServerPorts::Fault::New(
-            "Login.Shared",
-            "Multiple accounts use this key",
-        ));
-    }
-    let Store = ArmillaryStore::Store::Open(&Config.Host.DataDir).await?;
-    let Caller = &ArmillaryServerCore::Caller::LocalOwner;
-    let Changed = if Interaction {
-        Store.GrantMobileInteraction(Caller, &Login.KeyId).await
-    } else {
-        Store.GrantMobileDirectory(Caller, &Login.KeyId).await
-    };
-    Store.Close().await;
-    let Access = if Interaction {
-        "Mobile interaction"
-    } else {
-        "Mobile directory"
-    };
-    if Changed? {
-        println!("{Access} access granted");
-    } else {
-        println!("{Access} access already granted");
-    }
-    Ok(())
-}
-
 /// The `login` commands: the accounts that sign in to the web console with a password.
 async fn Login(Action: LoginAction) -> ArmillaryServerPorts::Result<()> {
     match Action {
-        LoginAction::GrantMobileDirectory {
-            Config,
-            Account,
-            Interaction,
-        } => {
-            GrantMobileDirectory(Interaction, Config, Account).await?;
-        }
         LoginAction::Set {
             Config,
             Account,

@@ -44,6 +44,9 @@ pub trait NativeApi: Send + Sync + 'static {
     /// Whether the API accepts the Responses `prompt_cache_key` and
     /// `prompt_cache_retention` fields.
     const PromptCacheKey: bool = true;
+    /// Whether the API takes tools whose input is text in a grammar, as
+    /// Responses `custom` tools; other APIs receive their function form.
+    const GrammarTools: bool = false;
 
     fn Transport(&self) -> &HttpTransport;
     fn Responses(&self) -> &NativeResponses;
@@ -155,6 +158,7 @@ pub(super) fn Output(Request: &EffectiveRequest) -> u64 {
 
 fn NamedTool(Name: String) -> ToolSpec {
     ToolSpec {
+        Freeform: None,
         Attributes: ArmillaryServerPorts::ToolAttributePolicy::Plain(&Name),
         Name,
         Description: String::new(),

@@ -32,6 +32,7 @@ pub(crate) fn Specs() -> Vec<ToolSpec> {
     .map(|(Name, Display, Description)| {
         let Schema = Schema(Name);
         ToolSpec {
+            Freeform: None,
             Name: Name.into(),
             Description: Description.into(),
             ImplementationDigest: Digest(

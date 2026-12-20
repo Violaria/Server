@@ -120,7 +120,7 @@ async fn ObservationDoesNotCrossIntoTheDeviceListOrRevealGuestPaths() {
         SandboxConnection::Inactive
     );
     Host.Store
-        .DeleteFolder(&Guest, "folder-work")
+        .UnmountFolder(&Guest, "folder-work")
         .await
         .unwrap();
     assert!(Host.Sandboxes(&Observer).await.unwrap().Items.is_empty());

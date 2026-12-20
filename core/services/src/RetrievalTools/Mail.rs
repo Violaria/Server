@@ -92,6 +92,7 @@ impl RetrievalTools {
             .expect("JSON")["$defs"][Input]
             .clone();
         Some(ToolSpec {
+            Freeform: None,
             Name: Name.into(),
             ImplementationDigest: Digest(
                 &ArmillaryServerPorts::StableJson::ToVec(&json!({

@@ -25,6 +25,7 @@ pub(super) fn Specs(Configs: &[McpConfig]) -> Vec<ToolSpec> {
                 Required: Value,
                 Output: Value| {
         ToolSpec {
+            Freeform: None,
             Name: Name.into(),
             Description: Description.into(),
             InputSchema: json!({"type":"object","properties":Properties,"required":Required,"additionalProperties":false}),

@@ -1,20 +1,21 @@
 {
   "repository": "Armillary Kernel",
-  "revision": "c916e7d93a835a17dc96ad47dfbcf2d8ec109da8",
-  "protocolRevision": "e3dd492c907f1515d71f8d8c7144f15be14377f4",
+  "revision": "a6337485fa5f85dc8329d079b6bec1432205585c",
+  "protocolRevision": "d8ecc6a28e10a5acfa32fad007c570b26b4a0dc6",
   "protocolVersion": "3.0",
   "adaptation": "Cargo workspace Protocol path uses the consumer artifact; source provenance renamed.",
   "sourceFiles": {
     "Cargo.lock": "59ba20f95acf5fb32fd728a337724376698964cfe45a4e13e8717f50b716b200",
     "Cargo.toml": "8ce51f7df5a8eb9a7e5b03a01e4f528046ad3fb76e6da2b7bbe421b0594d6ce9",
     "LICENSE.md": "be6c10c37ad96cb6dd15bfdc6cb9023ddfbbbf789d2d66f70bdb2e91883a2405",
-    "README.md": "b8c397b2525c5193378040c15765fd8360e830867200a61994d1191decbd36b0",
+    "README.md": "53b03e86207a6b143124a516fa6c0e8ce348e5ec2ca2aa79fb4bfaf182ef921c",
     "provenance.json": "2ec9d79d6d13b16c8fc0e3cd93b9b2cd3908a52e427e1a7e46a5da7b8a2d1ee5",
     "rust-toolchain.toml": "d13306be0ecda81ce779baa290ffb417380d525928477f16200884b5169cca33",
     "src/Attempts.rs": "0397cce6c338f8e4fa0262bd4c52cfb1cac90c8933231aa8041fd2b8d25b82f6",
     "src/Authority.rs": "8c9dc9ffc945d2ea4e1b0f1951d9120ae5aab1e23042efecc7e2adf6bd4103c6",
     "src/JobResources.rs": "3b8e610bad26caf9d7ce602448bf6b4c8238e619165a148f8192fcc96a1b88ee",
     "src/Limits.rs": "b4386645758f9b304be1c02c475120719c70f8464b7ff1d2d08b7da30cae0e46",
+    "src/Patch.rs": "83409c24d476ffa8b33ac1fea712b003a6fa00a602941453727017239484233d",
     "src/Resources.rs": "e90dc6262c0bc36e15f1b3a6aa76e82a869c37e8ff927bd3c663e925afe39b28",
     "src/Resources/Rates.rs": "4b4c94cc79b7fc3c5b855f82f23277b2104e50d6105049ad0848462c50226560",
     "src/Resources/Rates/Tests.rs": "a84b9305894df5064d4ca5d7ae3b162a2b1ca3a8560e7c6bef36a76d85a7ed88",
@@ -22,19 +23,20 @@
     "src/StableJson.rs": "e82b3b4be89099af2da0ffe9bc273c7292142c2d343871a931ea1f59fb224e7a",
     "src/ToolDispatch.rs": "e62deda90258238865c6c5a1649ff8c5e16c838a4294e16eee6aada6f166fb6a",
     "src/Workspace.rs": "660364cae935fe5f349779a468287f69eed46ac5a54ab3c5710a822bc29c8bd2",
-    "src/lib.rs": "251c02522d4e03efa107588127074798679002f016494b312a8dbbcd27a6a38c"
+    "src/lib.rs": "a245e27c78da78979acda4d897eb3268a4dafbca116b05e1abf3ded33ce43229"
   },
   "files": {
     "Cargo.lock": "59ba20f95acf5fb32fd728a337724376698964cfe45a4e13e8717f50b716b200",
     "Cargo.toml": "66863a8f4e1fcf0a7b00d7090bab3be4d0a5d56f7d13a7dfd62c765360a59349",
     "LICENSE.md": "be6c10c37ad96cb6dd15bfdc6cb9023ddfbbbf789d2d66f70bdb2e91883a2405",
-    "README.md": "b8c397b2525c5193378040c15765fd8360e830867200a61994d1191decbd36b0",
+    "README.md": "53b03e86207a6b143124a516fa6c0e8ce348e5ec2ca2aa79fb4bfaf182ef921c",
     "rust-toolchain.toml": "d13306be0ecda81ce779baa290ffb417380d525928477f16200884b5169cca33",
     "source-provenance.json": "2ec9d79d6d13b16c8fc0e3cd93b9b2cd3908a52e427e1a7e46a5da7b8a2d1ee5",
     "src/Attempts.rs": "0397cce6c338f8e4fa0262bd4c52cfb1cac90c8933231aa8041fd2b8d25b82f6",
     "src/Authority.rs": "8c9dc9ffc945d2ea4e1b0f1951d9120ae5aab1e23042efecc7e2adf6bd4103c6",
     "src/JobResources.rs": "3b8e610bad26caf9d7ce602448bf6b4c8238e619165a148f8192fcc96a1b88ee",
     "src/Limits.rs": "b4386645758f9b304be1c02c475120719c70f8464b7ff1d2d08b7da30cae0e46",
+    "src/Patch.rs": "83409c24d476ffa8b33ac1fea712b003a6fa00a602941453727017239484233d",
     "src/Resources/Rates/Tests.rs": "a84b9305894df5064d4ca5d7ae3b162a2b1ca3a8560e7c6bef36a76d85a7ed88",
     "src/Resources/Rates.rs": "4b4c94cc79b7fc3c5b855f82f23277b2104e50d6105049ad0848462c50226560",
     "src/Resources.rs": "e90dc6262c0bc36e15f1b3a6aa76e82a869c37e8ff927bd3c663e925afe39b28",
@@ -42,6 +44,6 @@
     "src/StableJson.rs": "e82b3b4be89099af2da0ffe9bc273c7292142c2d343871a931ea1f59fb224e7a",
     "src/ToolDispatch.rs": "e62deda90258238865c6c5a1649ff8c5e16c838a4294e16eee6aada6f166fb6a",
     "src/Workspace.rs": "660364cae935fe5f349779a468287f69eed46ac5a54ab3c5710a822bc29c8bd2",
-    "src/lib.rs": "251c02522d4e03efa107588127074798679002f016494b312a8dbbcd27a6a38c"
+    "src/lib.rs": "a245e27c78da78979acda4d897eb3268a4dafbca116b05e1abf3ded33ce43229"
   }
 }

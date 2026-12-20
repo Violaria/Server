@@ -104,6 +104,7 @@ impl MemoryTools {
         };
         let ImplementationDigest = Digest(ArmillaryServerPorts::StableJson::ToString(&json!({"Version":"memoryEntries","Name":Name,"Schema":Schema,"Description":Description})).expect("JSON").as_bytes());
         Some(ToolSpec {
+            Freeform: None,
             Name: Name.into(),
             Description,
             InputSchema: Schema,

@@ -60,6 +60,7 @@ pub(super) fn Specs(Descriptions: &BTreeMap<String, String>) -> Vec<ToolSpec> {
             let Read = Action(Name).as_ref().is_some_and(ReadOnly);
             let Input = Schema["$defs"][format!("{Name}Input")].clone();
             ToolSpec {
+                Freeform: None,
                 Name: Name.clone(),
                 Description: Description.clone(),
                 ImplementationDigest: StableJson::Digest(&("Phone", Name, Description, &Input)),

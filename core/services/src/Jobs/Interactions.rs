@@ -90,36 +90,96 @@ impl JobManager {
             };
             self.Permits.lock().await.insert(Id, (Grant, Hold));
         }
+        let mut Reported = BTreeMap::new();
         for Summary in self.Store.BoundJobs().await? {
-            let (Job, Context) = self.BoundContext(&Summary.SessionId, &Summary.Id).await?;
-            let Checked = async {
-                let Entry = self.RegisteredForJob(&Job).await?;
-                self.CheckSandboxJob(&Context.Session, Entry).await?;
-                if !Entry.Executor.Recoverable()
-                    || Entry.Executor.Specification().ImplementationDigest
-                        != Job.Preview.Job.ExecutorDigest
-                {
-                    return Err(Fault::New(
-                        "Job.Adoption",
-                        "Recorded executor cannot adopt this execution",
-                    ));
-                }
-                Bounded(Entry.Executor.Observe(&Context, "0")).await?;
-                Ok(())
-            }
-            .await;
-            if let Err(Error) = Checked {
+            if let Err(Error) = self.Adopt(&Summary).await {
                 eprintln!(
                     "Job {} remains unresolved during adoption: {}",
                     Summary.Id, Error.Code
                 );
-                continue;
+                Reported.insert(Summary.Id, Error.Code);
             }
-            let Job = self.Store.AdoptJob(&Summary.SessionId, &Summary.Id).await?;
-            let Class = self.Store.JobClass(&Summary.SessionId, &Summary.Id).await?;
-            self.Schedule(Context.Session, Job, Class).await;
         }
+        self.StartReadoption(Reported);
         Ok(())
+    }
+
+    /// Resumes following one unresolved bound Job once its executor reaches the
+    /// execution again, or confirms that the execution has ended.
+    async fn Adopt(self: &Arc<Self>, Summary: &JobSummary) -> Result<()> {
+        let (Job, Context) = self.BoundContext(&Summary.SessionId, &Summary.Id).await?;
+        let Entry = self.RegisteredForJob(&Job).await?;
+        self.CheckSandboxJob(&Context.Session, Entry).await?;
+        if !Entry.Executor.Recoverable()
+            || Entry.Executor.Specification().ImplementationDigest != Job.Preview.Job.ExecutorDigest
+        {
+            return Err(Fault::New(
+                "Job.Adoption",
+                "Recorded executor cannot adopt this execution",
+            ));
+        }
+        match Bounded(Entry.Executor.Observe(&Context, "0")).await {
+            Ok(_) => {}
+            Err(Error) if Entry.Executor.Ended(&Error) => {}
+            Err(Error) => return Err(Error),
+        }
+        let _Gate = self.Gate.lock().await;
+        if self.Shutdown.is_cancelled() {
+            return Err(Fault::New("Job.Adoption", "The Host is stopping"));
+        }
+        let Job = self.Store.AdoptJob(&Summary.SessionId, &Summary.Id).await?;
+        let Class = self.Store.JobClass(&Summary.SessionId, &Summary.Id).await?;
+        self.Schedule(Context.Session, Job, Class).await;
+        Ok(())
+    }
+
+    /// Retries adoption while unresolved bound Jobs remain: their owner may
+    /// come back after the Host started, such as a device that reconnects.
+    /// A fault is reported once for each Job and code.
+    fn StartReadoption(self: &Arc<Self>, mut Reported: BTreeMap<String, String>) {
+        let Manager = self.clone();
+        self.Tasks.spawn(async move {
+            let mut Ticks = tokio::time::interval_at(
+                tokio::time::Instant::now() + ReadoptionPeriod,
+                ReadoptionPeriod,
+            );
+            Ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {biased;
+                    _ = Manager.Shutdown.cancelled() => break,
+                    _ = Ticks.tick() => {}
+                    _ = Manager.Readopt.notified() => {}
+                }
+                let Unresolved = match Manager.Store.BoundJobs().await {
+                    Ok(Jobs) => Jobs,
+                    Err(Error) => {
+                        eprintln!("Unresolved Job scan failed: {}", Error.Code);
+                        continue;
+                    }
+                };
+                Reported.retain(|Id, _| Unresolved.iter().any(|Job| &Job.Id == Id));
+                for Summary in Unresolved {
+                    if Manager.Controls.lock().await.contains_key(&Summary.Id) {
+                        continue;
+                    }
+                    match Manager.Adopt(&Summary).await {
+                        Ok(()) => {
+                            Reported.remove(&Summary.Id);
+                            eprintln!("Job {} adopted", Summary.Id);
+                        }
+                        Err(Error) => {
+                            if Reported.get(&Summary.Id) != Some(&Error.Code) {
+                                eprintln!(
+                                    "Job {} remains unresolved during adoption: {}",
+                                    Summary.Id, Error.Code
+                                );
+                                Reported.insert(Summary.Id.clone(), Error.Code.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     pub async fn Observe(&self, Session: &str, Id: &str, After: &str) -> Result<JobObservation> {
@@ -276,6 +336,7 @@ impl JobManager {
         let Schema: Value =
             serde_json::from_str(ArmillaryProtocol::ProtocolSchema).expect("Protocol schema");
         ToolSpec {
+            Freeform: None,
             Name: "InteractJob".into(),
             Description: Description.into(),
             InputSchema: json!({"type":"object","properties":{"JobId":{"type":"string","minLength":1,"maxLength":128},"Request":Schema["$defs"]["JobInteractionRequest"]},"required":["JobId","Request"],"additionalProperties":false}),

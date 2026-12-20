@@ -56,6 +56,7 @@ impl ToolPreview {
             Self::JobInteraction(V) => &V.Digest,
             Self::Mail(V) => &V.Digest,
             Self::Phone(V) => &V.Digest,
+            Self::Patch(V) => &V.Digest,
         }
     }
     pub fn FileChangeDetails(&self) -> Option<&FileChangePreview> {
@@ -82,6 +83,7 @@ impl EffectReceipt {
             Self::JobInteraction(V) => &V.JobInteraction.Preview,
             Self::Mail(V) => &V.Mail.Preview,
             Self::Phone(V) => &V.Phone.Preview,
+            Self::Patch(V) => &V.Patch.Preview,
         }
     }
 }

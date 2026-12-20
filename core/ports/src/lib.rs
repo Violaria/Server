@@ -25,6 +25,7 @@ pub mod BackgroundSummarization;
 pub mod ChunkedCompaction;
 pub mod Compaction;
 pub mod Configuration;
+pub use ArmillaryKernel::Patch;
 pub use ArmillaryKernel::SkillFiles;
 pub mod DeferredTools;
 pub mod Dialogue;
@@ -443,6 +444,7 @@ pub mod Orchestration;
 pub mod RunPolicy;
 mod Services;
 pub mod ToolAttributePolicy;
+pub mod ToolImages;
 pub use ToolAttributePolicy::ToolAttributeRules;
 mod Jobs;
 pub use Jobs::{

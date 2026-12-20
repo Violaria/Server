@@ -136,7 +136,7 @@ impl ConfigurationService {
                 .Param("Tool", Name.clone()));
             }
         }
-        if Snapshot.Recipe.Budget.MaxTurns > 64
+        if Snapshot.Recipe.Budget.MaxTurns > 512
             || Snapshot.Recipe.Budget.TimeoutSeconds > 86400
             || Snapshot.Recipe.Budget.MaxOutputTokens > crate::Limits::RecipeOutputTokens
         {

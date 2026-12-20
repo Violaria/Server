@@ -324,6 +324,11 @@ impl JobExecutor for ShellJobs {
         true
     }
 
+    /// The device is online and holds no shell for the Job.
+    fn Ended(&self, Error: &Fault) -> bool {
+        Error.Code == "Shell.NotFound"
+    }
+
     async fn Bind(&self, _Context: &JobContext, Plan: &JobPlan) -> Result<Option<JobBinding>> {
         let Approved: Prepared =
             serde_json::from_value(Plan.Prepared.clone()).map_err(|_| Identity())?;

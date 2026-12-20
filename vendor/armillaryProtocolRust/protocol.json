@@ -2727,6 +2727,10 @@
         },
         "Attributes": {
           "$ref": "#/$defs/ToolAttributes"
+        },
+        "Freeform": {
+          "$ref": "#/$defs/FreeformFormat",
+          "description": "A tool whose single input is text in this grammar. InputSchema then has one string property Input; a driver whose provider accepts grammar tools sends the grammar, every other driver the function form."
         }
       },
       "required": [
@@ -2835,6 +2839,9 @@
         },
         {
           "$ref": "#/$defs/PhoneToolPreview"
+        },
+        {
+          "$ref": "#/$defs/PatchToolPreview"
         }
       ]
     },
@@ -2897,6 +2904,9 @@
         },
         {
           "$ref": "#/$defs/PhoneEffectReceipt"
+        },
+        {
+          "$ref": "#/$defs/PatchEffectReceipt"
         }
       ]
     },
@@ -3062,6 +3072,12 @@
           "minimum": 1,
           "maximum": 64
         },
+        "Process": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "A background process that is still running when the call returns; the Process tool reads and stops it."
+        },
         "Stdout": {
           "type": "string",
           "maxLength": 65536
@@ -3108,6 +3124,25 @@
           "not": {
             "required": [
               "ExitCode"
+            ]
+          }
+        },
+        {
+          "required": [
+            "Process"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "ExitCode"
+                ]
+              },
+              {
+                "required": [
+                  "Signal"
+                ]
+              }
             ]
           }
         }
@@ -7066,22 +7101,22 @@
         "MaxTurns": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 32
+          "maximum": 512
         },
         "MaxOutputTokens": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 131072
+          "maximum": 1048576
         },
         "TimeoutSeconds": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 3600
+          "maximum": 14400
         },
         "MaxTokensPerTurn": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 16384
+          "maximum": 65536
         }
       },
       "required": [
@@ -22393,6 +22428,11 @@
         "DeviceMode": {
           "$ref": "#/$defs/FolderMode",
           "description": "The mode the device mounted it in; read-write when absent."
+        },
+        "Unmounted": {
+          "type": "boolean",
+          "const": true,
+          "description": "The folder is unmounted: its Sessions are kept and cannot use it until it is mounted again; mounted when absent."
         }
       },
       "required": [
@@ -22736,6 +22776,11 @@
         "DeviceMode": {
           "$ref": "#/$defs/FolderMode",
           "description": "The mode the device mounted it in; read-write when absent."
+        },
+        "Unmounted": {
+          "type": "boolean",
+          "const": true,
+          "description": "The folder is unmounted: its Sessions are kept and cannot use it until it is mounted again; mounted when absent."
         }
       },
       "required": [
@@ -30247,6 +30292,205 @@
         "Turns",
         "InputSeconds",
         "OutputSeconds"
+      ],
+      "additionalProperties": false
+    },
+    "FreeformFormat": {
+      "type": "object",
+      "properties": {
+        "Syntax": {
+          "type": "string",
+          "enum": [
+            "Lark",
+            "Regex"
+          ]
+        },
+        "Definition": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "Syntax",
+        "Definition"
+      ],
+      "additionalProperties": false
+    },
+    "PatchFileChange": {
+      "type": "object",
+      "properties": {
+        "Path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "Operation": {
+          "type": "string",
+          "enum": [
+            "Create",
+            "Edit",
+            "Delete"
+          ]
+        },
+        "MoveTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "BeforeVersion": {
+          "type": "string",
+          "pattern": "^(Missing|[0-9a-f]{64})$"
+        },
+        "BeforeSha256": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{64})?$"
+        },
+        "AfterSha256": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{64})?$"
+        },
+        "BeforeSize": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "AfterSize": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        }
+      },
+      "required": [
+        "Path",
+        "Operation",
+        "BeforeVersion",
+        "BeforeSha256",
+        "AfterSha256",
+        "BeforeSize",
+        "AfterSize"
+      ],
+      "additionalProperties": false
+    },
+    "PatchPreview": {
+      "type": "object",
+      "properties": {
+        "Changes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/PatchFileChange"
+          }
+        },
+        "Diff": {
+          "type": "string",
+          "maxLength": 600000
+        }
+      },
+      "required": [
+        "Changes",
+        "Diff"
+      ],
+      "additionalProperties": false
+    },
+    "PatchToolPreview": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Patch"
+          ]
+        },
+        "Digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "Patch": {
+          "$ref": "#/$defs/PatchPreview"
+        }
+      },
+      "required": [
+        "Kind",
+        "Digest",
+        "Patch"
+      ],
+      "additionalProperties": false
+    },
+    "PatchFileOutcome": {
+      "type": "object",
+      "properties": {
+        "Path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "Outcome": {
+          "type": "string",
+          "enum": [
+            "Created",
+            "Edited",
+            "Deleted"
+          ]
+        },
+        "AfterVersion": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "The version of the file as written; absent for a deleted file."
+        }
+      },
+      "required": [
+        "Path",
+        "Outcome"
+      ],
+      "additionalProperties": false
+    },
+    "PatchReceipt": {
+      "type": "object",
+      "properties": {
+        "Preview": {
+          "$ref": "#/$defs/ToolPreview"
+        },
+        "Files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/PatchFileOutcome"
+          }
+        }
+      },
+      "required": [
+        "Preview",
+        "Files"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "Preview": {
+              "$ref": "#/$defs/PatchToolPreview"
+            }
+          }
+        }
+      ],
+      "description": "Confirms that every file of the approved patch was written."
+    },
+    "PatchEffectReceipt": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Patch"
+          ]
+        },
+        "Patch": {
+          "$ref": "#/$defs/PatchReceipt"
+        }
+      },
+      "required": [
+        "Kind",
+        "Patch"
       ],
       "additionalProperties": false
     }

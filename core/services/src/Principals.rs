@@ -41,13 +41,21 @@ fn Revoked() -> Fault {
 
 /// Who may reach which workspace: a folder is its principal's, and a
 /// workspace of the Host is for those with a grant.
-pub(crate) struct Places(BTreeMap<String, String>, std::collections::BTreeSet<String>);
+/// An unmounted folder is nobody's until it is mounted again.
+pub(crate) struct Places(
+    BTreeMap<String, String>,
+    std::collections::BTreeSet<String>,
+    std::collections::BTreeSet<String>,
+);
 impl Places {
     pub(crate) fn Managed(&self, Workspace: &str) -> bool {
         self.1.contains(Workspace)
     }
+    pub(crate) fn Unmounted(&self, Workspace: &str) -> bool {
+        self.2.contains(Workspace)
+    }
     pub(crate) fn Allows(&self, Caller: &Caller, Workspace: &str) -> bool {
-        if self.Managed(Workspace) {
+        if self.Managed(Workspace) || self.Unmounted(Workspace) {
             return false;
         }
         match self.0.get(Workspace) {
@@ -320,11 +328,20 @@ impl IdentityService {
         Ok(Places(
             self.Store.FolderOwners().await?,
             self.Store.SandboxFolders().await?,
+            self.Store.UnmountedFolders().await?,
         ))
     }
     /// The workspace a Session is to work in, with the folder when it is one.
     pub(crate) async fn Placed(&self, Caller: &Caller, Workspace: &str) -> Result<Option<Folder>> {
-        if !self.Places().await?.Allows(Caller, Workspace) {
+        let Known = self.Places().await?;
+        if Known.Unmounted(Workspace) {
+            return Err(Fault::New(
+                "Workspace.Unmounted",
+                "The folder is unmounted; mount it again to work in it",
+            )
+            .Param("Workspace", Workspace));
+        }
+        if !Known.Allows(Caller, Workspace) {
             return Err(Fault::New("Workspace.NotFound", "Workspace does not exist")
                 .Param("Workspace", Workspace));
         }

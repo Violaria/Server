@@ -82,6 +82,7 @@ impl Mcp {
             });
             for Binding in &Entry.Config.Tools {
                 let Spec = ToolSpec {
+                    Freeform: None,
                     Name: Binding.Name.clone(),
                     Description: Binding.Description.clone(),
                     InputSchema: Binding.Descriptor["inputSchema"].clone(),

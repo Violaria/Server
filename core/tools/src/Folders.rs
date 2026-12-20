@@ -66,7 +66,15 @@ struct Command {
     Command: String,
     Cwd: Option<String>,
     TimeoutSeconds: Option<u64>,
+    #[serde(default)]
+    Background: bool,
+    YieldSeconds: Option<u64>,
 }
+
+/// How long a background command may run unless it asks for less.
+const BackgroundSeconds: u64 = 14_400;
+/// The longest a background command may run.
+const MaxBackgroundSeconds: u64 = 86_400;
 
 /// The shell that runs the commands of a device, and what precedes the command.
 fn Shell(Platform: &DevicePlatform) -> (&'static str, &'static [&'static str]) {
@@ -87,7 +95,9 @@ impl Exec {
         let Schema = json!({"type":"object","additionalProperties":false,"required":["Command"],"properties":{
             "Command":{"type":"string","minLength":1,"maxLength":16384},
             "Cwd":{"type":"string","minLength":1,"maxLength":4096},
-            "TimeoutSeconds":{"type":"integer","minimum":1,"maximum":crate::Limits::ExecTimeoutSeconds}}});
+            "TimeoutSeconds":{"type":"integer","minimum":1,"maximum":MaxBackgroundSeconds},
+            "Background":{"type":"boolean"},
+            "YieldSeconds":{"type":"integer","minimum":0,"maximum":60}}});
         Ok(Self {
             Validator: Schemas
                 .Compiled(&Schema)
@@ -105,9 +115,10 @@ impl Exec {
             DevicePlatform::Linux => ("Linux", "bash reads `Command`, with pipes, `&&` and globs."),
         };
         ToolSpec {
+            Freeform: None,
             Name: "Exec".into(),
             Description: format!(
-                "Run a command line on the operator's device, which runs {System}, in the folder of this Session or in `Cwd` below it. {Reader} A command has {TimeoutSeconds} seconds unless `TimeoutSeconds` allows more, up to {}.",
+                "Run a command line on the operator's device, which runs {System}, in the folder of this Session or in `Cwd` below it. {Reader} A command has {TimeoutSeconds} seconds unless `TimeoutSeconds` allows more, up to {}. With `Background` true the command keeps running, such as a development server or a long build: the answer comes after `YieldSeconds` (default 10) or when its output pauses, with the `Process` ID and the output so far; read, write and stop it with the Process tool. A background command runs up to {BackgroundSeconds} seconds unless `TimeoutSeconds` says otherwise.",
                 crate::Limits::ExecTimeoutSeconds
             ),
             InputSchema: self.Schema.clone(),
@@ -127,6 +138,25 @@ impl Exec {
             .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
         let Command: Command = serde_json::from_value(Call.Arguments.clone())
             .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
+        if !Command.Background && Command.YieldSeconds.is_some() {
+            return Err(Fault::New(
+                "Tool.InvalidArguments",
+                "YieldSeconds applies to a command with Background true",
+            ));
+        }
+        if !Command.Background
+            && Command
+                .TimeoutSeconds
+                .is_some_and(|Seconds| Seconds > crate::Limits::ExecTimeoutSeconds)
+        {
+            return Err(Fault::New(
+                "Tool.InvalidArguments",
+                format!(
+                    "TimeoutSeconds is at most {} unless Background is true",
+                    crate::Limits::ExecTimeoutSeconds
+                ),
+            ));
+        }
         if ArmillaryServerPorts::StableJson::ToVec(&Call.Arguments)
             .expect("JSON")
             .len()
@@ -169,10 +199,11 @@ impl Exec {
             Isolation: "None".into(),
             Network: "Host".into(),
             Environment: BTreeMap::new(),
-            TimeoutSeconds: match Command.TimeoutSeconds {
-                Some(Explicit) => Explicit,
+            TimeoutSeconds: match (Command.TimeoutSeconds, Command.Background) {
+                (Some(Explicit), _) => Explicit,
+                (None, true) => BackgroundSeconds,
                 // A per-command timeout overrides the workspace policy.
-                None => TimeoutSeconds,
+                (None, false) => TimeoutSeconds,
             },
             OutputLimitBytes: crate::Limits::ExecOutputBytes,
         }))
@@ -184,6 +215,7 @@ pub const Notebook: &str = "NotebookEdit";
 pub const Browser: &str = "WebBrowser";
 pub const Editor: &str = "EditorDiagnostics";
 pub const Notice: &str = "PushNotification";
+pub const Process: &str = "Process";
 
 /// The desk of the operator: the notebooks, the browser, the editor and the
 /// notifications of a device.
@@ -202,8 +234,8 @@ impl Desk {
         let Tools = [
             (
                 Notebook,
-                "Edit a cell of a Jupyter version 4 notebook. Inspect the file first and pass its version as `ExpectedVersion`. `Cell` is a cell ID or cell-N, counted from zero; a cell is inserted after it, or at the beginning without it.",
-                json!({"type":"object","additionalProperties":false,"required":["Path","ExpectedVersion","Mode"],"properties":{
+                "Edit a cell of a Jupyter version 4 notebook. `ExpectedVersion`, from InspectFile, makes the edit fail when the file changed since. `Cell` is a cell ID or cell-N, counted from zero; a cell is inserted after it, or at the beginning without it.",
+                json!({"type":"object","additionalProperties":false,"required":["Path","Mode"],"properties":{
                     "Path":{"type":"string","minLength":1,"maxLength":4096},
                     "ExpectedVersion":{"type":"string","minLength":1,"maxLength":128},
                     "Mode":{"enum":["Insert","Replace","Delete"]},
@@ -238,6 +270,17 @@ impl Desk {
                 Read("Editor"),
             ),
             (
+                Process,
+                "Read the new output of a command that Exec started in the background, write to its input, or stop it. The answer comes when the command ends, when its output pauses, or after `WaitSeconds` (default 5, or 2 after `Input` or `Stop`; up to 60). `Input` is written as given: end a line with \\n. `Stop` ends the command and the processes it started.",
+                json!({"type":"object","additionalProperties":false,"required":["Process"],"properties":{
+                    "Process":{"type":"string","minLength":1,"maxLength":64},
+                    "Input":{"type":"string","maxLength":65536},
+                    "Stop":{"type":"boolean"},
+                    "WaitSeconds":{"type":"integer","minimum":0,"maximum":60}}}),
+                SideEffect::None,
+                Read("Process"),
+            ),
+            (
                 Notice,
                 "Show a desktop notification on the operator's device, when they asked to be told.",
                 json!({"type":"object","additionalProperties":false,"required":["Message"],"properties":{
@@ -252,6 +295,7 @@ impl Desk {
                 .Compiled(&Schema)
                 .map_err(|Error| Fault::New("Tool.Schema", Error))?;
             let Spec = ToolSpec {
+                Freeform: None,
                 Name: Name.into(),
                 Description: Description.into(),
                 InputSchema: Schema,

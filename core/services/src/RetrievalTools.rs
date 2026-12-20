@@ -142,6 +142,7 @@ impl RetrievalTools {
             }
         }
         Some(ToolSpec {
+            Freeform: None,
             Name: Name.into(),
             ImplementationDigest: Digest(
                 &ArmillaryServerPorts::StableJson::ToVec(&json!({

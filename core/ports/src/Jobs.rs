@@ -53,6 +53,11 @@ pub trait JobExecutor: Send + Sync {
     fn Recoverable(&self) -> bool {
         false
     }
+    /// Whether a fault from Observe or Stop confirms that the execution has
+    /// ended at its owner. Adoption then proceeds and Execute records the end.
+    fn Ended(&self, _Error: &Fault) -> bool {
+        false
+    }
     /// The workspace this executor's Jobs change; the scheduler holds it for
     /// the Job's whole execution. None for Jobs that change no workspace.
     fn WorkspaceGate(&self, _Context: &SessionContext) -> Result<Option<Arc<dyn WorkspaceGate>>> {

@@ -48,6 +48,30 @@ impl ResearchTools {
             Store,
         })
     }
+    /// Keeps an image that Read returned as an artifact of the Session; the
+    /// model receives the image itself when its binding reads images.
+    async fn Images(&self, Context: &SessionContext, mut Result: ToolResult) -> Result<ToolResult> {
+        if Result.Name != "Read" || Result.IsError {
+            return Ok(Result);
+        }
+        let Some((MediaType, Bytes)) = ArmillaryServerPorts::ToolImages::Decode(&Result.Content)
+        else {
+            return Ok(Result);
+        };
+        let Path = Result.Content["Path"].clone();
+        let Artifact = self
+            .Store
+            .PublishArtifactOnce(
+                &Context.SessionId,
+                &Bytes,
+                &MediaType,
+                json!({"Kind":"ToolImage","Tool":"Read","Path":Path}),
+            )
+            .await?;
+        Result.Content = json!({"Path":Path,"MediaType":MediaType,"Size":Bytes.len().to_string(),"Artifact":Artifact.Id});
+        Result.Artifacts.push(Artifact);
+        Ok(Result)
+    }
     fn Spec(&self, Name: &str, Snapshot: Option<&SessionSnapshot>) -> Option<ToolSpec> {
         let Description = self.Research.Descriptions.get(Name)?;
         let Binding = Snapshot.and_then(|Snapshot| Snapshot.Research.as_ref());
@@ -77,6 +101,7 @@ impl ResearchTools {
                 json!(Binding.Search.keys().collect::<Vec<_>>());
         }
         Some(ToolSpec {
+            Freeform: None,
             Name: Name.into(), Description: Description.clone(), InputSchema,
             OutputSchema: json!({"type":"object"}), SideEffect: SideEffect::Reconcile,
             ImplementationDigest: Digest(&StableJson::ToVec(&json!({"Version":"ResearchTools", "Name":Name,"Description":Description,"Binding":Binding})).expect("JSON")),
@@ -458,10 +483,11 @@ impl ToolHost for ResearchTools {
         Events: &dyn EventSink,
     ) -> Result<ToolResult> {
         if !Tools.contains(&Call.Name.as_str()) {
-            return self
+            let Result = self
                 .Inner
                 .InvokePrepared(Context, Call, Preview, Events)
-                .await;
+                .await?;
+            return self.Images(Context, Result).await;
         }
         let Expected = self.Preview(Context, Call)?;
         if Preview != Some(&Expected) {
@@ -479,7 +505,8 @@ impl ToolHost for ResearchTools {
         Events: &dyn EventSink,
     ) -> Result<ToolResult> {
         if !Tools.contains(&Call.Name.as_str()) {
-            return self.Inner.Invoke(Context, Call, Events).await;
+            let Result = self.Inner.Invoke(Context, Call, Events).await?;
+            return self.Images(Context, Result).await;
         }
         Err(Fault::New(
             "Tool.PreviewRequired",

@@ -642,7 +642,7 @@ impl CapabilityTools {
         }
         let Bindings = Snapshot.and_then(|Snapshot| Snapshot.CapabilityBindings.as_ref());
         // Without a Session the tool is described with its generic input schema.
-        Some(ToolSpec { Name:"CallCapability".into(),Description:Description.clone(),InputSchema:Snapshot.map_or_else(GenericInput, InputSchema),OutputSchema:json!({"type":"object"}),SideEffect:SideEffect::None,ImplementationDigest:Digest(&ArmillaryServerPorts::StableJson::ToVec(&json!({"Version":"capabilityTools","Description":Description,"Bindings":Bindings})).expect("JSON")),Attributes:ArmillaryServerPorts::ToolAttributePolicy::Declared("Capability.Call",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both) })
+        Some(ToolSpec { Name:"CallCapability".into(),Description:Description.clone(),InputSchema:Snapshot.map_or_else(GenericInput, InputSchema),OutputSchema:json!({"type":"object"}),SideEffect:SideEffect::None,ImplementationDigest:Digest(&ArmillaryServerPorts::StableJson::ToVec(&json!({"Version":"capabilityTools","Description":Description,"Bindings":Bindings})).expect("JSON")),Attributes:ArmillaryServerPorts::ToolAttributePolicy::Declared("Capability.Call",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both),Freeform:None })
     }
 }
 /// Whether a Recipe lets a workflow node call capabilities on its own: the

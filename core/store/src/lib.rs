@@ -330,6 +330,14 @@ const Migrations: &[(i64, SchemaStep)] = &[
         61,
         SchemaStep::Script(include_str!("../schema/61-Phones.sql")),
     ),
+    (
+        62,
+        SchemaStep::Script(include_str!("../schema/62-AdministratorPhones.sql")),
+    ),
+    (
+        63,
+        SchemaStep::Script(include_str!("../schema/63-FolderUnmount.sql")),
+    ),
 ];
 /// The oldest schema a backup may hold.
 pub(crate) const OldestSchema: u64 = Baseline as u64;

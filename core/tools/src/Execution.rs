@@ -214,6 +214,7 @@ impl Execution {
             "armillaryExec"
         };
         let Spec = ToolSpec {
+            Freeform: None,
             Name: "Exec".into(),
             Description: Config.Description.clone(),
             InputSchema: Schema,
@@ -452,6 +453,7 @@ impl Execution {
             Preview: Preview.clone(),
             ExitCode: Status.code().map(|Value| Value as u64),
             Signal: Status.signal().map(|Request| Request as u64),
+            Process: None,
             Stdout: Outputs.0.0,
             Stderr: Outputs.1.0,
             StdoutTruncated: Outputs.0.1,

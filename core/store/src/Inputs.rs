@@ -339,7 +339,7 @@ impl Store {
         Ok(Some((Caller, Items)))
     }
     pub async fn InputSessions(&self) -> Result<Vec<String>> {
-        sqlx::query_scalar("SELECT s.Id FROM Sessions s WHERE s.State='Active' AND EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending') AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) ORDER BY s.rowid")
+        sqlx::query_scalar("SELECT s.Id FROM Sessions s WHERE s.State='Active' AND EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending') AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) AND NOT EXISTS(SELECT 1 FROM Folders f WHERE f.Id=s.WorkspaceId AND f.Unmounted=1) ORDER BY s.rowid")
             .fetch_all(&self.Pool).await.map_err(Database)
     }
     pub async fn BlockInputs(&self, Session: &str, Reason: Option<&str>) -> Result<()> {

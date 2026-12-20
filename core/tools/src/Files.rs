@@ -17,7 +17,9 @@ use std::{
 };
 
 pub const MaxFileBytes: usize = 131_072;
-const MaxArgumentBytes: usize = 262_144;
+const MaxArgumentBytes: usize = 655_360;
+/// The longest patch ApplyPatch takes.
+const MaxPatchBytes: usize = 600_000;
 
 #[derive(Default)]
 pub(crate) struct FileTools {
@@ -27,7 +29,7 @@ impl FileTools {
     pub fn New(Descriptions: BTreeMap<String, String>, Schemas: &SchemaCache) -> Result<Self> {
         let mut Entries = BTreeMap::new();
         for (Name, Description) in Descriptions {
-            if !["InspectFile", "Write", "Edit"].contains(&Name.as_str())
+            if !["InspectFile", "Write", "Edit", "ApplyPatch"].contains(&Name.as_str())
                 || Description.trim().is_empty()
             {
                 return Err(Fault::New(
@@ -37,9 +39,14 @@ impl FileTools {
             }
             let mut Properties = json!({"Path":{"type":"string","minLength":1,"maxLength":4096}});
             let mut Required = vec!["Path"];
-            if Name != "InspectFile" {
+            if Name == "ApplyPatch" {
+                Properties["Input"] =
+                    json!({"type":"string","minLength":1,"maxLength":MaxPatchBytes});
+                Required.push("Input");
+                Required.retain(|Field| *Field != "Path");
+                Properties = json!({"Input":Properties["Input"].clone()});
+            } else if Name != "InspectFile" {
                 Properties["ExpectedVersion"] = json!({"type":"string","pattern":if Name=="Write" {"^(Missing|[0-9a-f]{64})$"} else {"^[0-9a-f]{64}$"}});
-                Required.push("ExpectedVersion");
             }
             if Name == "Write" {
                 Properties["Content"] = json!({"type":"string","maxLength":MaxFileBytes});
@@ -56,6 +63,10 @@ impl FileTools {
                 .Compiled(&Schema)
                 .map_err(|Error| Fault::New("Tool.Schema", Error))?;
             let Spec = ToolSpec {
+                Freeform: (Name == "ApplyPatch").then(|| ArmillaryProtocol::FreeformFormat {
+                    Syntax: "Lark".into(),
+                    Definition: ArmillaryServerPorts::Patch::Grammar.into(),
+                }),
                 Name: Name.clone(),
                 Description,
                 InputSchema: Schema,
@@ -72,7 +83,7 @@ impl FileTools {
                         ArmillaryProtocol::ToolApprovalKind::Effect,
                         ArmillaryProtocol::ToolScope::Both,
                     ),
-                    "Edit" => ArmillaryServerPorts::ToolAttributePolicy::Declared(
+                    "Edit" | "ApplyPatch" => ArmillaryServerPorts::ToolAttributePolicy::Declared(
                         "File.Edit",
                         ArmillaryProtocol::ToolApprovalKind::Effect,
                         ArmillaryProtocol::ToolScope::Both,
@@ -267,6 +278,164 @@ impl Workspace {
         })?;
         Ok(Parent { Directory, Name })
     }
+    /// The text of a file a patch reads, or nothing when the file or its
+    /// directory does not exist yet.
+    fn PatchText(&self, Relative: &str) -> Result<Option<String>> {
+        let Parent = match self.FileParent(Relative) {
+            Ok(Parent) => Parent,
+            Err(Error)
+                if Relative
+                    .split('/')
+                    .all(|Part| !Part.is_empty() && Part != "." && Part != "..") =>
+            {
+                return if self
+                    .Path
+                    .join(Relative)
+                    .parent()
+                    .is_some_and(|Directory| !Directory.exists())
+                {
+                    Ok(None)
+                } else {
+                    Err(Error)
+                };
+            }
+            Err(Error) => return Err(Error),
+        };
+        let Snapshot = Parent.Snapshot(false)?;
+        Ok(Snapshot.Metadata.is_some().then_some(Snapshot.Text))
+    }
+    fn PatchPlan(
+        &self,
+        Call: &ToolCall,
+    ) -> Result<(Vec<ArmillaryServerPorts::Patch::PlannedFile>, ToolPreview)> {
+        let Input = Call.Arguments["Input"]
+            .as_str()
+            .ok_or_else(|| Fault::New("Tool.InvalidArguments", "ApplyPatch requires Input"))?;
+        let Planned = ArmillaryServerPorts::Patch::Plan(Input, |Path| self.PatchText(Path))?;
+        for File in &Planned.0 {
+            if let Some(After) = &File.After {
+                if After.len() > MaxFileBytes {
+                    return Err(Fault::New(
+                        "File.Limit",
+                        format!(
+                            "{} would exceed {}",
+                            File.Path,
+                            ArmillaryServerPorts::Limits::ByteSize(MaxFileBytes)
+                        ),
+                    ));
+                }
+                CheckText(After)?;
+            }
+        }
+        ValidatePreview(&Planned.1)?;
+        Ok(Planned)
+    }
+    pub(crate) fn PreparePatch(&self, Call: &ToolCall) -> Result<ToolPreview> {
+        self.PatchPlan(Call).map(|(_, Preview)| Preview)
+    }
+    /// Applies an approved patch: every file, or none when one fails and the
+    /// ones written can be taken back.
+    pub(crate) fn ApplyPatch(
+        &self,
+        Call: &ToolCall,
+        Preview: &ToolPreview,
+        Control: &Control,
+    ) -> std::result::Result<(Value, ArmillaryProtocol::EffectReceipt), MutationError> {
+        use MutationError::Known;
+        let (Files, Planned) = self.PatchPlan(Call).map_err(Known)?;
+        if &Planned != Preview {
+            return Err(Known(Conflict()));
+        }
+        let mut Done: Vec<&ArmillaryServerPorts::Patch::PlannedFile> = Vec::new();
+        for File in &Files {
+            if let Err(Error) = self.PatchFile(Call, &File.Path, File.After.as_deref(), Control) {
+                for Written in Done.into_iter().rev() {
+                    if self
+                        .PatchFile(Call, &Written.Path, Written.Before.as_deref(), Control)
+                        .is_err()
+                    {
+                        // A file that cannot be taken back leaves the outcome open.
+                        return Err(MutationError::Unknown(Error.Into()));
+                    }
+                }
+                return Err(Error);
+            }
+            Done.push(File);
+        }
+        let Outcomes: Vec<ArmillaryProtocol::PatchFileOutcome> = Files
+            .iter()
+            .map(|File| ArmillaryProtocol::PatchFileOutcome {
+                Path: File.Path.clone(),
+                Outcome: match (&File.Before, &File.After) {
+                    (None, _) => "Created",
+                    (_, None) => "Deleted",
+                    _ => "Edited",
+                }
+                .into(),
+                AfterVersion: File
+                    .After
+                    .as_ref()
+                    .map(|Text| ArmillaryServerPorts::Digest(Text.as_bytes())),
+            })
+            .collect();
+        let Content = json!({ "Files": Outcomes });
+        Ok((
+            Content,
+            ArmillaryProtocol::EffectReceipt::Patch(ArmillaryProtocol::PatchEffectReceipt {
+                Kind: "Patch".into(),
+                Patch: ArmillaryProtocol::PatchReceipt {
+                    Preview: Preview.clone(),
+                    Files: Outcomes,
+                },
+            }),
+        ))
+    }
+    /// Writes one file of a patch whole, or removes it.
+    fn PatchFile(
+        &self,
+        Call: &ToolCall,
+        Relative: &str,
+        Text: Option<&str>,
+        Control: &Control,
+    ) -> std::result::Result<(), MutationError> {
+        use MutationError::{Known, Unknown};
+        let Some(Text) = Text else {
+            let Parent = self.FileParent(Relative).map_err(Known)?;
+            return rustix::fs::unlinkat(
+                &Parent.Directory,
+                &Parent.Name,
+                rustix::fs::AtFlags::empty(),
+            )
+            .map_err(|Error| Unknown(IoError(Error)));
+        };
+        self.Directories(Relative).map_err(Known)?;
+        let Write = ToolCall {
+            Id: Call.Id.clone(),
+            Name: "Write".into(),
+            Arguments: json!({"Path":Relative,"Content":Text}),
+        };
+        let Preview = self.PrepareFile(&Write).map_err(Known)?;
+        self.ApplyFile(&Write, &Preview, Control).map(|_| ())
+    }
+    /// Creates the missing directories above a file, refusing any link on the way.
+    fn Directories(&self, Relative: &str) -> Result<()> {
+        let mut Directory = self.Path.clone();
+        let Parts: Vec<&str> = Relative.split('/').collect();
+        for Part in &Parts[..Parts.len().saturating_sub(1)] {
+            Directory.push(Part);
+            match std::fs::symlink_metadata(&Directory) {
+                Ok(Metadata) if Metadata.is_dir() => {}
+                Ok(_) => {
+                    return Err(Fault::New(
+                        "Workspace.PathDenied",
+                        "A parent of the file is not an ordinary directory",
+                    ));
+                }
+                Err(_) => std::fs::create_dir(&Directory).map_err(IoError)?,
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn InspectFile(&self, Relative: &str) -> Result<Value> {
         let Parent = self.FileParent(Relative)?;
         Ok(Parent.Snapshot(false)?.Value(Relative))
@@ -418,6 +587,13 @@ pub(crate) enum MutationError {
     Known(Fault),
     Unknown(Fault),
 }
+impl MutationError {
+    fn Into(self) -> Fault {
+        match self {
+            Self::Known(Fault) | Self::Unknown(Fault) => Fault,
+        }
+    }
+}
 impl Parent {
     fn Snapshot(&self, Writing: bool) -> Result<Snapshot> {
         let Descriptor = match rustix::fs::openat2(
@@ -498,7 +674,11 @@ impl Parent {
     }
     fn Plan(&self, Mutation: &Mutation) -> Result<Plan> {
         let Before = self.Snapshot(true)?;
-        if Mutation.ExpectedVersion() != Before.Version {
+        // Without an expected version the approved preview pins the file.
+        if Mutation
+            .ExpectedVersion()
+            .is_some_and(|Expected| Expected != Before.Version)
+        {
             return Err(Conflict());
         }
         let After = match Mutation {
@@ -570,7 +750,7 @@ impl Parent {
 #[serde(deny_unknown_fields)]
 struct WriteArguments {
     Path: String,
-    ExpectedVersion: String,
+    ExpectedVersion: Option<String>,
     Content: String,
 }
 /// Arguments of Edit as its input schema declares them; an edit that does not
@@ -579,7 +759,7 @@ struct WriteArguments {
 #[serde(deny_unknown_fields)]
 struct EditArguments {
     Path: String,
-    ExpectedVersion: String,
+    ExpectedVersion: Option<String>,
     OldText: String,
     NewText: String,
     #[serde(default)]
@@ -610,10 +790,10 @@ impl Mutation {
             Self::Edit(Edit) => &Edit.Path,
         }
     }
-    fn ExpectedVersion(&self) -> &str {
+    fn ExpectedVersion(&self) -> Option<&str> {
         match self {
-            Self::Write(Write) => &Write.ExpectedVersion,
-            Self::Edit(Edit) => &Edit.ExpectedVersion,
+            Self::Write(Write) => Write.ExpectedVersion.as_deref(),
+            Self::Edit(Edit) => Edit.ExpectedVersion.as_deref(),
         }
     }
 }

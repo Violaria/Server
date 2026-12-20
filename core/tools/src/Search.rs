@@ -52,6 +52,7 @@ impl SearchTools {
                 .Compiled(&Schema)
                 .map_err(|Error| Fault::New("Tool.Schema", Error))?;
             let Spec = ToolSpec {
+                Freeform: None,
                 Name: Name.clone(),
                 Description,
                 InputSchema: Schema,

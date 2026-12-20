@@ -21,6 +21,7 @@ pub struct FolderAttempt {
 fn FolderEffect(Call: &ToolCall, Preview: &ToolPreview, Workspace: &str) -> bool {
     match (Call.Name.as_str(), Preview) {
         ("Write" | "Edit" | "NotebookEdit", ToolPreview::FileChange(_)) => true,
+        ("ApplyPatch", ToolPreview::Patch(_)) => true,
         ("Exec", ToolPreview::Command(Details)) => Details.Command.WorkspaceId == Workspace,
         _ => false,
     }

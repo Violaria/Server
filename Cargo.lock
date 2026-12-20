@@ -206,6 +206,7 @@ dependencies = [
  "ArmillaryKernel",
  "ArmillaryProtocol",
  "async-trait",
+ "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "fancy-regex",

@@ -332,8 +332,23 @@ impl Workspace {
         }
         use std::io::{Seek, SeekFrom};
         let mut File = File;
-        File.seek(SeekFrom::Start(Offset))
-            .map_err(|Error| Fault::New("Tool.ReadFailed", Error.to_string()))?;
+        let Failed = |Error: std::io::Error| Fault::New("Tool.ReadFailed", Error.to_string());
+        if Offset == 0 {
+            let mut Head = Vec::new();
+            (&mut File)
+                .take(12)
+                .read_to_end(&mut Head)
+                .map_err(Failed)?;
+            if let Some(MediaType) = ArmillaryServerPorts::ToolImages::MediaType(&Head) {
+                File.seek(SeekFrom::Start(0)).map_err(Failed)?;
+                let mut Bytes = Vec::new();
+                File.take(ArmillaryServerPorts::ToolImages::MaxBytes + 1)
+                    .read_to_end(&mut Bytes)
+                    .map_err(Failed)?;
+                return ArmillaryServerPorts::ToolImages::Content(Relative, MediaType, &Bytes);
+            }
+        }
+        File.seek(SeekFrom::Start(Offset)).map_err(Failed)?;
         let mut Bytes = Vec::new();
         File.take(Limit as u64 + 1)
             .read_to_end(&mut Bytes)
@@ -442,11 +457,12 @@ impl Tools {
             .Compiled(&Schema)
             .map_err(|Error| Fault::New("Tool.Schema", Error))?;
         let Spec = ToolSpec {
+            Freeform: None,
             Name: "Read".into(),
             Description,
             InputSchema: Schema,
             SideEffect: SideEffect::None,
-            OutputSchema: json!({"type":"object","required":["Path","Offset","Text","Truncated"]}),
+            OutputSchema: json!({"type":"object","required":["Path"]}),
             ImplementationDigest: "armillaryRead".into(),
             Attributes: ArmillaryServerPorts::ToolAttributePolicy::Declared(
                 "File.Read",
@@ -754,10 +770,16 @@ impl ToolHost for Tools {
         let _Access = tokio::select! { Lock=Workspace.Access.read()=>Lock, _=Context.Control.Cancel.cancelled()=>return Err(Fault::Cancelled()) };
         let Source = Workspace.clone();
         let Call = Call.clone();
-        tokio::task::spawn_blocking(move || Source.PrepareFile(&Call))
-            .await
-            .map_err(|Error| Fault::New("Tool.Join", Error.to_string()))?
-            .map(Some)
+        tokio::task::spawn_blocking(move || {
+            if Call.Name == "ApplyPatch" {
+                Source.PreparePatch(&Call)
+            } else {
+                Source.PrepareFile(&Call)
+            }
+        })
+        .await
+        .map_err(|Error| Fault::New("Tool.Join", Error.to_string()))?
+        .map(Some)
     }
     async fn InvokePrepared(
         &self,
@@ -809,6 +831,27 @@ impl ToolHost for Tools {
         let Access = tokio::select! { Lock=Workspace.Access.clone().write_owned()=>Lock, _=Context.Control.Cancel.cancelled()=>return Ok(FileFailure(Call,Fault::Cancelled())) };
         let OwnedCall = Call.clone();
         let Control = Context.Control.clone();
+        if Call.Name == "ApplyPatch" {
+            let Applied = tokio::task::spawn_blocking(move || {
+                let _Lock = Access;
+                Workspace.ApplyPatch(&OwnedCall, &Preview, &Control)
+            })
+            .await
+            .map_err(|Error| Fault::New("Tool.Join", Error.to_string()))?;
+            return match Applied {
+                Ok((Content, Receipt)) => Ok(ToolResult {
+                    Skill: None,
+                    CallId: Call.Id.clone(),
+                    Name: Call.Name.clone(),
+                    Content,
+                    IsError: false,
+                    Artifacts: vec![],
+                    Receipt: Some(Receipt),
+                }),
+                Err(Files::MutationError::Known(Error)) => Ok(FileFailure(Call, Error)),
+                Err(Files::MutationError::Unknown(Error)) => Err(Error),
+            };
+        }
         let Applied = tokio::task::spawn_blocking(move || {
             let _Lock = Access;
             Workspace.ApplyFile(&OwnedCall, &Preview, &Control)

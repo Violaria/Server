@@ -335,6 +335,12 @@ async fn ExpiredIssuerAndRevokedDeviceKeysCancelPendingGrants() {
 async fn PairingSurvivesAnEmptySandboxRollbackAndUpgrade() {
     let F = Fixture::New().await;
     let Grant = F.Issue(None).await.unwrap();
+    F.Exec(concat!(
+        include_str!("../schema/rollback/63-FolderUnmount.sql"),
+        "\n",
+        include_str!("../schema/rollback/62-AdministratorPhones.sql")
+    ))
+    .await;
     F.Exec(include_str!("../schema/rollback/61-Phones.sql"))
         .await;
     F.Exec(include_str!("../schema/rollback/60-Billing.sql"))
@@ -431,6 +437,12 @@ async fn OriginIsAtomicBoundToTheCurrentDeviceKeyAndRevokedWithIt() {
             .await
             .unwrap()
     );
+    F.Exec(concat!(
+        include_str!("../schema/rollback/63-FolderUnmount.sql"),
+        "\n",
+        include_str!("../schema/rollback/62-AdministratorPhones.sql")
+    ))
+    .await;
     F.Exec(include_str!("../schema/rollback/61-Phones.sql"))
         .await;
     F.Exec(include_str!("../schema/rollback/60-Billing.sql"))

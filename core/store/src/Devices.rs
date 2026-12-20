@@ -7,7 +7,7 @@ use ArmillaryProtocol::{
 use sqlx::SqliteConnection;
 use std::collections::BTreeSet;
 
-const Folder: &str = "SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path,f.Name AS FolderName,f.HostMode,f.DeviceMode FROM Folders f JOIN Devices c ON c.Id=f.DeviceId";
+const Folder: &str = "SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path,f.Name AS FolderName,f.HostMode,f.DeviceMode,f.Unmounted FROM Folders f JOIN Devices c ON c.Id=f.DeviceId";
 
 /// `Name`, or the first of `Name-2`, `Name-3` and so on that `Taken` lacks.
 fn FreeName(Name: &str, Taken: &BTreeSet<String>) -> String {
@@ -95,6 +95,7 @@ fn FolderRow(Row: &SqliteRow) -> Result<Folder> {
         Platform: Decode(&Encode(&Row.get::<String, _>("Platform"))?)?,
         Path: Row.get("Path"),
         Name: Row.get("FolderName"),
+        Unmounted: (Row.get::<i64, _>("Unmounted") != 0).then_some(true),
     })
 }
 
@@ -222,13 +223,25 @@ impl Store {
                     Some(Id) => Id.to_string(),
                     None => uuid::Uuid::new_v4().to_string(),
                 };
+                // The guest of a sandbox goes by the sandbox's name.
+                let Sandbox: Option<String> =
+                    sqlx::query_scalar("SELECT Id FROM Sandboxes WHERE DeviceId=?")
+                        .bind(&Id)
+                        .fetch_optional(&mut *Connection)
+                        .await
+                        .map_err(Database)?;
+                // The guest of a sandbox goes by the sandbox's name.
+                let Name = match Sandbox.as_deref() {
+                    Some(Sandbox) => Sandbox,
+                    None => Join.Name.trim(),
+                };
                 sqlx::query(&format!(
                     "INSERT INTO Devices(Id,PrincipalId,Name,Platform,Number,LeaseExpiresAt) VALUES(?,?,?,?,?,{})",
                     LeaseEnd(LeaseDays)
                 ))
                 .bind(&Id)
                 .bind(Principal)
-                .bind(FreeName(Join.Name.trim(), &Taken))
+                .bind(FreeName(Name, &Taken))
                 .bind(Wire(&Join.Platform)?)
                 .bind(Number)
                 .execute(&mut *Connection)
@@ -466,29 +479,65 @@ impl Store {
         }
         self.Folder(Id).await
     }
-    /// Forgets a folder of a device that no Session uses.
-    pub async fn DeleteFolder(&self, Device: &str, Id: &str) -> Result<bool> {
+    /// Unmounts a folder of a device: kept, with its Sessions, when Sessions
+    /// work there and forgotten otherwise. Refused while a run is active there.
+    pub async fn UnmountFolder(&self, Device: &str, Id: &str) -> Result<bool> {
         let _Lock = self.Write.Lock().await;
         let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let Busy: i64 = sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT r.SessionId) FROM Runs r JOIN Sessions s ON s.Id=r.SessionId WHERE s.WorkspaceId=? AND r.State IN ('Queued','Running','AwaitingPermission','ReconcileRequired')",
+        )
+        .bind(Id)
+        .fetch_one(&mut *Transaction)
+        .await
+        .map_err(Database)?;
+        if Busy > 0 {
+            return Err(
+                Fault::New("Folder.Busy", "Sessions in this folder are running")
+                    .Param("Sessions", Busy),
+            );
+        }
         let Sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM Sessions WHERE WorkspaceId=?")
             .bind(Id)
             .fetch_one(&mut *Transaction)
             .await
             .map_err(Database)?;
-        if Sessions > 0 {
-            return Err(
-                Fault::New("Folder.InUse", "Sessions still work in this folder")
-                    .Param("Sessions", Sessions),
-            );
+        let Done = if Sessions > 0 {
+            sqlx::query("UPDATE Folders SET Unmounted=1 WHERE Id=? AND DeviceId=?")
+        } else {
+            sqlx::query("DELETE FROM Folders WHERE Id=? AND DeviceId=?")
         }
-        let Done = sqlx::query("DELETE FROM Folders WHERE Id=? AND DeviceId=?")
-            .bind(Id)
-            .bind(Device)
-            .execute(&mut *Transaction)
-            .await
-            .map_err(Database)?;
+        .bind(Id)
+        .bind(Device)
+        .execute(&mut *Transaction)
+        .await
+        .map_err(Database)?;
         Transaction.commit().await.map_err(Database)?;
         Ok(Done.rows_affected() == 1)
+    }
+    /// Mounts an unmounted folder of a device again; its Sessions return.
+    pub async fn MountFolder(&self, Device: &str, Id: &str) -> Result<Option<Folder>> {
+        {
+            let _Lock = self.Write.Lock().await;
+            let Done = sqlx::query("UPDATE Folders SET Unmounted=0 WHERE Id=? AND DeviceId=?")
+                .bind(Id)
+                .bind(Device)
+                .execute(&self.Pool)
+                .await
+                .map_err(Database)?;
+            if Done.rows_affected() == 0 {
+                return Ok(None);
+            }
+        }
+        self.Folder(Id).await
+    }
+    /// The folders unmounted on the Host.
+    pub async fn UnmountedFolders(&self) -> Result<std::collections::BTreeSet<String>> {
+        sqlx::query_scalar("SELECT Id FROM Folders WHERE Unmounted=1")
+            .fetch_all(&self.Pool)
+            .await
+            .map(|Rows: Vec<String>| Rows.into_iter().collect())
+            .map_err(Database)
     }
     pub async fn SeeDevice(&self, Id: &str) -> Result<()> {
         let _Lock = self.Write.Lock().await;
@@ -518,7 +567,7 @@ impl Store {
         .map_err(Database)?
         {
             let Id: String = Row.get("Id");
-            let Folders = sqlx::query("SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path,f.Name AS FolderName,f.HostMode,f.DeviceMode,(SELECT COUNT(*) FROM Sessions s WHERE s.WorkspaceId=f.Id) AS Sessions FROM Folders f JOIN Devices c ON c.Id=f.DeviceId WHERE f.DeviceId=? ORDER BY f.Path")
+            let Folders = sqlx::query("SELECT f.Id,f.DeviceId,c.Name,c.Platform,f.Path,f.Name AS FolderName,f.HostMode,f.DeviceMode,f.Unmounted,(SELECT COUNT(*) FROM Sessions s WHERE s.WorkspaceId=f.Id) AS Sessions FROM Folders f JOIN Devices c ON c.Id=f.DeviceId WHERE f.DeviceId=? ORDER BY f.Path")
                 .bind(&Id)
                 .fetch_all(&self.Pool)
                 .await
@@ -574,6 +623,7 @@ impl Store {
                             Mode: Opened.Mode,
                             HostMode: Opened.HostMode,
                             DeviceMode: Opened.DeviceMode,
+                            Unmounted: Opened.Unmounted,
                             Sessions: Row.get::<i64, _>("Sessions") as u64,
                         })
                     })
@@ -595,7 +645,7 @@ impl Store {
         {
             let _Lock = self.Write.Lock().await;
             sqlx::query(
-                "INSERT INTO Folders(Id,DeviceId,Path,DeviceMode) VALUES(?,?,?,?) ON CONFLICT(Id) DO UPDATE SET DeviceMode=excluded.DeviceMode",
+                "INSERT INTO Folders(Id,DeviceId,Path,DeviceMode) VALUES(?,?,?,?) ON CONFLICT(Id) DO UPDATE SET DeviceMode=excluded.DeviceMode,Unmounted=0",
             )
             .bind(Id)
             .bind(Device)

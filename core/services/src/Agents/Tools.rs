@@ -136,7 +136,7 @@ impl AgentTools {
                 "TeamSend"=>ArmillaryServerPorts::ToolAttributePolicy::Declared("Agent.Send",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).SelfRecorded(),
                 _=>ArmillaryServerPorts::ToolAttributePolicy::Declared("Agent.Stop",ArmillaryProtocol::ToolApprovalKind::Effect,ArmillaryProtocol::ToolScope::Both).SelfRecorded(),
             };
-            Some(ToolSpec{Name:(*Name).into(),Description:Description.clone(),InputSchema:Schema.clone(),OutputSchema:json!({"type":"object"}),SideEffect,ImplementationDigest:Digest(&ArmillaryServerPorts::StableJson::ToVec(&json!({"Version":"sessionAgentTools","Schema":Schema,"Description":Description})).expect("JSON")),Attributes})
+            Some(ToolSpec{Name:(*Name).into(),Description:Description.clone(),InputSchema:Schema.clone(),OutputSchema:json!({"type":"object"}),SideEffect,ImplementationDigest:Digest(&ArmillaryServerPorts::StableJson::ToVec(&json!({"Version":"sessionAgentTools","Schema":Schema,"Description":Description})).expect("JSON")),Attributes,Freeform:None})
         }).collect()
     }
     fn ValidateControl(

@@ -3521,7 +3521,7 @@
       "MaxTurns": 8,
       "MaxOutputTokens": 8192,
       "TimeoutSeconds": 300,
-      "MaxTokensPerTurn": 16385
+      "MaxTokensPerTurn": 65537
     }
   },
   {

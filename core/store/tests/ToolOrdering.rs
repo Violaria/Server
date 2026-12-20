@@ -125,6 +125,7 @@ impl ToolHost for Tools {
     fn Describe(&self) -> Vec<ToolDefinition> {
         ["Read", "Set", "Effect"]
             .map(|Name| ToolDefinition {
+                Freeform: None,
                 Attributes: ArmillaryServerPorts::ToolAttributePolicy::Plain(Name),
                 Name: Name.into(),
                 Description: Name.into(),

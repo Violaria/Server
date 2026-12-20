@@ -1,14 +1,12 @@
 # Armillarium
 
-[Armillary 总览](https://github.com/Violaria/Armillary/blob/main/README.md) · [协议](https://github.com/Violaria/Protocol/blob/main/README.md) · [内核](https://github.com/Violaria/Kernel/blob/main/README.md) · [客户端](https://github.com/Violaria/Client/blob/main/README.md)
+[Armillary 总览](https://gitlab.rothmary.com/Armillary/Armillary/-/blob/main/README.md) · [协议](https://gitlab.rothmary.com/Armillary/Protocol/-/blob/main/README.md) · [内核](https://gitlab.rothmary.com/Armillary/Kernel/-/blob/main/README.md) · [客户端](https://gitlab.rothmary.com/Armillary/Client/-/blob/main/README.md)
 
 **Armillarium 是 Armillary 的常驻服务。** 一次输入可以触发多轮推理、工具调用、人工审批和后台作业。服务端持有这些状态，客户端通过协议提交输入、订阅事件并恢复视图。执行设备保留本机权限和操作回执。
 
 - **运行时**　[请求入口](#服务组成) · [会话与执行周期](#会话与执行周期) · [配方](#智能体配方) · [工作流](#escapement-工作流)
 - **模型与数据**　[模型网关](#模型网关) · [多模态](#多模态与专用推理) · [记忆与知识](#记忆与知识)
 - **执行边界**　[审批](#执行与审批) · [设备调度](#设备调度与执行结果) · [沙箱](#沙箱管理) · [构建与验证](#构建与验证)
-
-> 配方和后端截图来自脱敏后的实际配置，模型和实例名称仅在该部署中有效。任务、权限、外部服务和沙箱状态采用隔离示例。截图以 2026 年 12 月 13 日的运行界面为准，部分界面可能先于仓库固定的源码版本。
 
 ## 服务组成
 
@@ -23,20 +21,20 @@
 
 ### 管理与设备监听
 
-**异地设备接入只需要对外提供设备专用端口。** 网页控制台、登录、配对授权签发、权限变更和发起任务都走管理入口。管理入口可以只在可信网络可达。设备配置中没有指定独立监听时，服务端不会自动开放该端口。
+**异地设备接入只需要对外提供设备专用端口。** 网页控制台、登录、配对授权签发、权限变更和发起任务都走管理入口。管理入口可以只在可信网络可达。
 
 - **TCP 直连或透传**　路由器或 FRP 仅转发至设备监听。例如公网 TCP 18643 映射到内网 TCP 8643，管理端口 8642 保留在内网。
 - **WSS 反代**　显式启用 `AllowWebSocket`，配置代理支持 WebSocket 升级并只回源至设备监听。设备协议仍在隧道内独立核验服务身份。
 
-[DeviceEndpoint.rs](armillarium/src/DeviceEndpoint.rs) 为设备监听装配独立路由。[DeviceRouter](armillarium/src/Http/Routes.rs) 按协议的设备操作清单注册接口。已能连通端口的节点仍须通过配对或凭据验证。配置地址和连接方式见[客户端说明](https://github.com/Violaria/Client/blob/main/README.md#异地设备接入)。
+[DeviceEndpoint.rs](armillarium/src/DeviceEndpoint.rs) 为设备监听装配独立路由。[DeviceRouter](armillarium/src/Http/Routes.rs) 按协议的设备操作清单注册接口。已能连通端口的节点仍须通过配对或凭据验证。配置地址和连接方式见[客户端说明](https://gitlab.rothmary.com/Armillary/Client/-/blob/main/README.md#异地设备接入)。
 
 ### 从请求定位执行记录
 
-![会话中的 Read 请求与返回的 CSV 数据](images/readme/receipt.png)
+![会话中的 Read 请求与返回的 CSV 数据](docs/images/readme/receipt.png)
 
 展开工具记录，从调用参数中的路径到返回文本和截断标记，逐项核对回答采用了哪些数据。
 
-应用创建模型调用时，从 [Models.rs](armillarium/src/Http/Models.rs) 的 `CreateModelCall` 跟踪候选、发送状态和用量。提交配方任务时，从 [Recipes.rs](armillarium/src/Http/Recipes.rs) 的 `CreateRecipeRun` 取回会话与轮次，继续查看事件、工具调用和审批。两者的[请求与响应类型](https://github.com/Violaria/Protocol/blob/main/README.md#从-openapi-核对调用契约)不同。
+应用创建模型调用时，从 [Models.rs](armillarium/src/Http/Models.rs) 的 `CreateModelCall` 跟踪候选、发送状态和用量。提交配方任务时，从 [Recipes.rs](armillarium/src/Http/Recipes.rs) 的 `CreateRecipeRun` 取回会话与轮次，继续查看事件、工具调用和审批。两者的[请求与响应类型](https://gitlab.rothmary.com/Armillary/Protocol/-/blob/main/README.md#从-openapi-核对调用契约)不同。
 
 ---
 
@@ -76,13 +74,13 @@ flowchart TD
 
 #### 父子任务与并发执行
 
-![helper 绑定到 FileHelper，配方分别限制子智能体数量、并发和深度](images/readme/agents.png)
+![helper 绑定到 FileHelper，配方分别限制子智能体数量、并发和深度](docs/images/readme/agents.png)
 
 这套配方把文件任务交给 `FileHelper`。下方分别约束同时运行的任务数、委派深度和消息容量。
 
 - **委派与恢复**　主智能体分解任务并协调子任务。子智能体可在前台或后台运行，也可基于父级上下文的副本独立执行。每个子智能体分别维护执行记录和收件箱，任务完成后可按后续指令恢复执行。
 - **团队协作**　同一会话内的智能体可组成具名团队。成员可单独通信或向其余成员广播消息。团队成员可选用不同模型，保留各自的工具权限与记忆范围。
-- **分支控制**　主智能体可分别查询进度、取回结果、追加指令或停止某一分支。取消操作仅向指定任务的后代传播，不影响其他分支。各分支的资源消耗统一计入父级预算。
+- **分支控制**　主智能体可分别查询进度、取回结果、追加指令或停止某一分支。取消操作仅向指定任务的后代传播。各分支的资源消耗统一计入父级预算。
 
 #### 会话间通信
 
@@ -95,11 +93,11 @@ flowchart TD
 
 #### 外部模型咨询
 
-外部模型咨询工具（外脑）向指定模型提交问题和经选择的上下文，记录接收方与发送范围。独立复核、翻译、图像识别和嵌入生成等单次调用均不创建子智能体。
+外部模型咨询工具（外脑）向指定模型提交问题和经选择的上下文，记录接收方与发送范围。
 
 ### 历史、分支与归档
 
-- **会话目录与分支**　会话支持命名、标签、全文检索与历史导入。可从已关闭会话的指定消息创建分支，保留截至该处的上下文与来源记录。归档只改变会话在目录中的显示位置，关闭客户端视图不终止会话。
+- **会话目录与分支**　会话支持命名、标签、全文检索与历史导入。可从已关闭会话的指定消息创建分支，保留截至该处的上下文与来源记录。归档只改变会话在目录中的显示位置。
 - **Git 工作树**　会话分支保留对话演进过程，Git 工作树隔离文件改动。空闲会话可切换到独立工作树，也可返回原工作区。离开的工作树仍可保留，供后续检查或继续使用。
 - **匿名会话**　匿名会话不列入会话目录、搜索结果、关注视图和历史导出。
   - 会话可按授权读取记忆，禁止写入长期记忆或创建定时任务。
@@ -107,7 +105,7 @@ flowchart TD
 
 ## 智能体配方
 
-![从主模型向下追踪工具、知识库、子智能体和专用推理实例](images/readme/composition.png)
+![从主模型向下追踪工具、知识库、子智能体和专用推理实例](docs/images/readme/composition.png)
 
 从中央的主模型往下读，可以看到这套配方开放的 36 个工具、16 项能力、子智能体、技能和工作流。沿 OCR、语音或图像分支继续往下，就能找到实际承载它的后端。
 
@@ -124,21 +122,21 @@ flowchart TD
 设置按 **全局 → 用户 → 工作区 → 配方 → 会话** 的顺序解析。控制台标明各项生效设置的来源。
 
 - **合并设置**　配方族先应用根配置，再应用命名分支的差异。各层指令依次拼接，技能和能力别名可按名称覆盖或移除，权限逐层收紧。
-- **读取项目约定**　工作区根目录中的 `AGENTS.md`、`ARMILLARY.md`、`ARMILLARY.local.md` 和 `.armillary/skills/` 仅提供项目约定与技能，不能授予额外权限。
+- **读取项目约定**　工作区根目录中的 `AGENTS.md`、`ARMILLARY.md`、`ARMILLARY.local.md` 和 `.armillary/skills/` 仅提供项目约定与技能。
 - **确定生效版本**　跟随配方更新的会话在每轮受理时重新解析配置，记录各层修订和项目文件摘要。已受理的轮次在审批和恢复期间沿用原配置快照，执行前仍须复核当前授权。
 
 ### 会话设置与提示词
 
-![根配方中的默认主模型路由与允许切换的候选路由](images/readme/switching.png)
+![根配方中的默认主模型路由与允许切换的候选路由](docs/images/readme/switching.png)
 
 先看默认的 `GPT-Terra`，再看下方高亮的路由。它们界定了会话可以切换到哪些模型。
 
 - **会话参数**　同一配方可供多个会话使用。每个会话可独立调整配方开放的采样参数、推理强度和输出长度，补充或替换主模型的系统指令，并决定是否在空闲时压缩上下文。修改从下一轮起生效。单轮参数可覆盖会话默认值，配方固定的参数始终优先。
-- **提示词版本与语言**　同一提示词版本可保存多种语言的独立文本。主模型、子智能体、摘要与记忆整理分别选择所需的版本和语言。切换控制台语言不会改变模型收到的指令。
+- **提示词版本与语言**　同一提示词版本可保存多种语言的独立文本。主模型、子智能体、摘要与记忆整理分别选择所需的版本和语言。
 
 ### 能力组合与工具继承
 
-![工具页按文件、执行、记忆和子任务等类别选择工具与审批要求](images/readme/config.png)
+![工具页按文件、执行、记忆和子任务等类别选择工具与审批要求](docs/images/readme/config.png)
 
 同一页可对照能读取文件、修改项目或发起子任务的工具，并单独设置审批要求。
 
@@ -146,28 +144,28 @@ flowchart TD
   - 配方组合图展示主模型、工具、专用能力与子智能体之间的依赖关系，并标明对应的服务实例和资源组。
   - 子智能体的工具权限可按清单逐项指定，也可从父级的有效工具、原生工具及技能集合中继承，并按名称排除指定项。委派工具仅向具备委派权限的子智能体开放。
 - **技能与命令**　技能描述可复用的操作过程，由智能体按需选择或由操作者通过斜线命令显式调用。以 `!` 开头的输入可交由配方指定的 Bash 工作流处理。
-- **按需加载工具**　配方可以延迟加载不常用的工具定义，减少每轮请求占用的上下文。智能体通过 `ToolSearch` 按名称或用途查找当前获准的工具，后续请求再携带相应定义。工具仍须经过原有的权限检查与审批。
+- **按需加载工具**　配方可以延迟加载不常用的工具定义，减少每轮请求占用的上下文。智能体通过 `ToolSearch` 按名称或用途查找当前获准的工具，后续请求再携带相应定义。
 
 ---
 
 ## 模型网关
 
-![推理网关中并列的本地推理实例和云端供应商](images/readme/backends.png)
+![推理网关中并列的本地推理实例和云端供应商](docs/images/readme/backends.png)
 
 这里把推理服务按实例列出。语音识别、嵌入、重排和图像生成各有独立后端，主模型可以按任务调用它们。
 
 模型网关统一管理本地推理服务、云端模型和其他 Armillarium 实例提供的模型。同一会话的主推理、上下文摘要、资料索引和外部咨询可分别使用不同的模型与服务。
 
-工作站的接入地址和服务端的模型出口可以独立配置。涉及云端调用时，请结合[跨设备推理与网络出口](https://github.com/Violaria/Armillary/blob/main/README.md#跨设备推理与网络出口)核对请求的发起位置与上下文范围。
+工作站的接入地址和服务端的模型出口可以独立配置。
 
 ### 模型接入与路由
 
-![Analysis 路由优先调用 OrionChat 并采用 Interactive 策略](images/readme/routes.png)
+![Analysis 路由优先调用 OrionChat 并采用 Interactive 策略](docs/images/readme/routes.png)
 
 <details>
 <summary>沿 OrionChat 绑定查看实例、驱动和连接测试</summary>
 
-![Orion 演示后端的 vLLM 驱动和模型绑定](images/readme/gateway.png)
+![Orion 演示后端的 vLLM 驱动和模型绑定](docs/images/readme/gateway.png)
 
 </details>
 
@@ -188,8 +186,9 @@ flowchart TD
 
 ### 原生协议与跨实例调用
 
-- **本地推理服务**　支持 vLLM、Ollama 和 TensorRT-LLM。采样、上下文长度、模型驻留和约束解码等参数沿用各推理框架的原生配置。
-- **云端模型**　通过服务商 API 接入，包括 OpenAI、Gemini、DeepSeek、字节跳动 Seed、Grok 和 Meta。
+- **本地推理服务**　支持 vLLM、Ollama、TensorRT-LLM、llama.cpp、MLX-LM、SGLang 和 LM Studio。
+  - DeepInfer 通过[本机适配器](tools/deepInfer.py)接入离线引擎，支持非流式文本对话。适配器按模型模板分词，校验上下文和输出上限，并返回实际输入与输出用量。
+- **云端模型**　通过服务商 API 接入，包括 OpenAI、Gemini、DeepSeek、字节跳动 Seed、Grok 和 Muse（驱动 ID 为 `Meta`）。
   - 各驱动分别声明对推理强度、媒体输入、工具调用、结构化输出、流式响应和取消操作的支持范围。
   - Grok 可使用网页搜索、X 搜索和代码执行。Meta 的数据贡献型模型需要单独启用。
 - **跨实例调用**　一个 Armillarium 实例可使用另一实例提供的模型。远端按密钥授权提供路由目录及相应的输入类型、限制、可调参数与价格。本地网关独立执行预算与授权检查。请求携带经过的服务标识，出现回环或超过四跳时终止调用。
@@ -197,21 +196,21 @@ flowchart TD
 #### 参数、预览与续接
 
 - **参数范围**　管理员在实例和模型绑定中设置原生参数，指定向调用方开放的枚举、布尔值和数值范围。
-- **请求预览**　展示各候选对应的原生请求、字段来源和无法满足的输入要求，预览过程不发起推理。
+- **请求预览**　展示各候选对应的原生请求、字段来源和无法满足的输入要求。
 - **生成与续接**　多候选生成支持按策略或人工选择，仅将选定的回答纳入后续对话。
   - 调用记录保留推理签名、响应标识、工具调用及结果，供原候选继续对话。
   - 各驱动分别处理稳定的提示前缀、缓存标记与会话缓存键。服务商托管的搜索、代码执行等活动也纳入会话记录与用量统计。
 
 ### 资源调度、限流与费用核算
 
-![网关用量包含模型调用、用量计量和后端探测记录](images/readme/ledger.png)
+![网关用量包含模型调用、用量计量和后端探测记录](docs/images/readme/ledger.png)
 
 一次会话输入可产生多条网关记录。图中的独立探测也会占一行，统计请求数时应区分调用来源。
 
 <details>
 <summary>查看 Lyra 所在配额组的月度预算</summary>
 
-![Research 配额组本月已用、预留与剩余金额](images/readme/quota.png)
+![Research 配额组本月已用、预留与剩余金额](docs/images/readme/quota.png)
 
 演示组按 UTC 自然月结算，额度为 200 美元。运行预算另行限制单次任务的轮数、时间和输出量。
 
@@ -226,13 +225,13 @@ flowchart TD
 - **价格簿**　按服务商、模型版本与计费单位记录费率、来源和核对日期。上下文长度、缓存操作类型与保留期限、批处理方式、服务等级和计费时段共同决定适用费率。实例级配置用于指定合同费率或本地 GPU 成本。
 - **用量账本**　保留原币金额、报表币种、折算金额及所用汇率。缺少适用费率的调用单独标记。费率补录后，系统将重估结果作为独立记录保存，原始核算记录保持不变。
 
-![价目库按未缓存输入、输出及缓存用量分项试算](images/readme/pricing.png)
+![价目库按未缓存输入、输出及缓存用量分项试算](docs/images/readme/pricing.png)
 
-**请求前试算**　填入输入、输出和缓存数量，选择档位和请求时间，查看各项小计。试算不会发送推理请求，最终费用以服务商账单为准。
+**请求前试算**　填入输入、输出和缓存数量，选择档位和请求时间，查看各项小计。
 
 ## 多模态与专用推理
 
-![ASR、OCR、语音合成和图像生成等能力分别选择绑定](images/readme/binding.png)
+![ASR、OCR、语音合成和图像生成等能力分别选择绑定](docs/images/readme/binding.png)
 
 沿每行查看专用能力及其可用绑定。例如，识别图片文字和合成语音可以交给不同服务，主模型只负责组织调用。
 
@@ -285,7 +284,7 @@ Armillary 分别管理会话历史、工作区任务备忘、长期记忆与外�
 
 ### 上下文计量与压缩
 
-![配方中的轮数、输出上限、超时及上下文自动压缩设置](images/readme/budget.png)
+![配方中的轮数、输出上限、超时及上下文自动压缩设置](docs/images/readme/budget.png)
 
 这套配方将单次运行限制在 16 轮、32,768 个输出 token 和 600 秒内。上下文压缩另有独立设置。
 
@@ -296,13 +295,13 @@ Armillary 分别管理会话历史、工作区任务备忘、长期记忆与外�
 
 ### 记忆条目与原文追溯
 
-![项目记忆绑定 ProjectOriginals，并配置召回数量和原文预算](images/readme/memory.png)
+![项目记忆绑定 ProjectOriginals，并配置召回数量和原文预算](docs/images/readme/memory.png)
 
 在项目记忆中指定原文库和召回限制，控制一次检索可以带回多少材料。
 
 - **写入与修订**　长期记忆以条目为单位保存。相同内容只保存一份，每次写入分别记录出处。修订与删除须核对条目版本，防止覆盖其他会话的更新。模型辅助整理产生的草稿保留原文依据，经单独授权后方可写入长期记忆。
 - **原文收录**　原文库按策略收录记忆条目、显式导入的资料和操作者选定的历史记录。工具可声明是否收录结果。
-  - 常规对话保存在会话历史中。写入一条记忆不会连带归档整段对话。
+  - 常规对话保存在会话历史中。
   - 原文保存与索引构建分别记录状态。索引失败后可依据已保存的原文重建。
 - **混合检索**　Armillarium 按文档结构划分片段，为记忆条目与导入文档建立全文索引和向量索引。混合检索通过倒数排名融合（RRF）合并两类候选结果，按需执行重排并扩展至所属段落。检索范围涵盖自然语言、文件路径、编号和错误信息。
 - **索引更新与引用核验**　检索索引由 LanceDB 管理。
@@ -311,10 +310,10 @@ Armillary 分别管理会话历史、工作区任务备忘、长期记忆与外�
 
 ### 记忆范围与跨实例共享
 
-记忆可按个人、项目、设备或智能体角色划分。子智能体可绑定独立的记忆库，使同一角色在不同任务中沿用既有约定。委派任务本身不会授予读取父级记忆库的权限。
+记忆可按个人、项目、设备或智能体角色划分。子智能体可绑定独立的记忆库，使同一角色在不同任务中沿用既有约定。
 
 - **跨实例授权**　导出端和接收端分别授权，限定原文清单、目标空间、有效期和数据量。
-  - **临时共享**　仅供指定会话的一次运行使用。接收端不将原文写入长期记忆，模型答复或工具结果仍可能引用其中的内容。
+  - **临时共享**　仅供指定会话的一次运行使用。接收端不将原文写入长期记忆。
   - **持久导入**　在目标空间建立独立副本，保留原始来源、版本和授权记录。
 
 ### 外部知识库与网页证据
@@ -331,7 +330,7 @@ Armillary 分别管理会话历史、工作区任务备忘、长期记忆与外�
 
 #### 联网检索与网页取证
 
-![网页调研绑定及访问范围、并发和字节上限](images/readme/research.png)
+![网页调研绑定及访问范围、并发和字节上限](docs/images/readme/research.png)
 
 为调研指定网页访问范围，分别限制并发请求数和读取量。
 
@@ -350,11 +349,11 @@ Armillarium 可独立接入 SearXNG 和 Brave Search。本地模型可通过工�
 ### 计划与人工决策
 
 - **明确需求**　智能体可提交问题和备选方案，由操作者选择或补充说明。
-- **审阅计划**　计划模式允许查阅资料和分析工作区，禁止修改文件与执行命令。操作者可批准计划，也可提出修订意见。计划获批后，具体操作仍须满足工具权限与审批规则。
+- **审阅计划**　计划模式允许查阅资料和分析工作区，禁止修改文件与执行命令。操作者可批准计划，也可提出修订意见。
 
 ### 授权、审批与执行记录
 
-![Reviewer 请求读取 benchmark.csv，审批卡展示路径与允许、拒绝操作](images/readme/decision.png)
+![Reviewer 请求读取 benchmark.csv，审批卡展示路径与允许、拒绝操作](docs/images/readme/decision.png)
 
 同一份 `benchmark.csv`，换成要求审批的 `Reviewer` 配方后，执行停在读取之前。操作者可以先核对路径，再决定是否放行这次调用。
 
@@ -364,20 +363,20 @@ Armillarium 可独立接入 SearXNG 和 Brave Search。本地模型可通过工�
 4. **执行前复核**　执行端再次核验身份、授权、资源和预览所依据的状态。文件版本、目标程序或设备身份发生变化时，中止原操作，按最新状态重新请求确认。
 5. **执行与对账**　派发前登记执行尝试，完成后记录结果。通信中断时按原调用标识查询回执。结果仍不明确时交由人工核实，避免重复写入、发信或扣费。
 
-![InferenceLab 工作区应用只读命令规则](images/readme/rules.png)
+![InferenceLab 工作区应用只读命令规则](docs/images/readme/rules.png)
 
 选中工作区，可以查看已有规则，也可以从常用模板添加规则。
 
 <details>
 <summary>查看主体可用的 API 权限和对象范围</summary>
 
-![主体权限按调用、会话、设备和沙箱等操作逐项设置](images/readme/access.png)
+![主体权限按调用、会话、设备和沙箱等操作逐项设置](docs/images/readme/access.png)
 
 </details>
 
 #### 审批模式
 
-审批只决定是否执行已获授权的操作。三种模式都遵守工具范围、路径限制和预算。启用自动判断或全部批准需要专门授权。
+审批只决定是否执行已获授权的操作。启用自动判断或全部批准需要专门授权。
 
 - **逐项确认**　需要审批的操作向操作者展示预览，等待明确决定。
 - **自动判断**　会话模型评估主任务和子智能体的审批请求，记录判断依据。无法确定的操作、Hook 要求的人工审批与工作流审批交由操作者处理。
@@ -400,26 +399,26 @@ Armillarium 可独立接入 SearXNG 和 Brave Search。本地模型可通过工�
 | 插件与 Hook | 在工具调用前检查、调用后补充反馈，在智能体停止时检查交付条件 | 配置有版本，程序在受限环境中运行，有时间和输出上限 |
 | 外部执行器 | 委派给获准的程序或外部 CLI，跟踪工作状态 | 记录执行归属、资源边界和回执，支持终端状态报告 |
 
-![工具调用前的 Hook 检查写入和编辑操作](images/readme/hook.png)
+![工具调用前的 Hook 检查写入和编辑操作](docs/images/readme/hook.png)
 
 「保护敏感文件」模板在写入或编辑前检查目标。界面同时列出适用工具、工作区、脚本和超时。
 
 ### 本地工具与外部系统
 
-![Git、Metrics 和 Browser 三个 MCP 服务的传输方式、连接数及工具清单](images/readme/mcp.png)
+![Git、Metrics 和 Browser 三个 MCP 服务的传输方式、连接数及工具清单](docs/images/readme/mcp.png)
 
 对照每张卡片，可以判断服务使用标准输入输出还是 HTTP、当前连接数是多少，以及它提供哪些工具。
 
 - **接入外部 MCP 服务**　Armillarium 支持通过企业身份登录配置好的服务，按工作区授权调用工具、列举和读取资源。服务端发现的新工具须经明确绑定后方可使用。
 - **提供本地 MCP 服务**　命令行客户端可独立运行，通过标准输入输出向其他应用提供项目文件读取、内容检索和任务管理能力，无须连接 Armillarium。修改文件、编辑 Jupyter 笔记本和执行命令须另行启用。
 - **Hook 的介入时机**
-  - **调用前**　拒绝请求或要求审批。Hook 无权扩大权限、改写参数或代替操作者批准请求。
+  - **调用前**　拒绝请求或要求审批。
   - **调用后**　向模型反馈检查结果。
   - **准备结束时**　指出尚未满足的条件，要求智能体在剩余预算内继续。
 
 ### 邮件检索与收发
 
-![为 Research 邮箱填写 JMAP 服务发现地址](images/readme/mail.png)
+![为 Research 邮箱填写 JMAP 服务发现地址](docs/images/readme/mail.png)
 
 示例为 `Research` 邮箱指定 JMAP 入口。收发权限和收件人限制仍须单独配置。
 
@@ -435,7 +434,7 @@ Armillarium 可独立接入 SearXNG 和 Brave Search。本地模型可通过工�
 2. **派发调用**　设备通过 `DeviceCalls` 订阅任务。服务端在投递时复核设备身份、租约及任务归属，设备按本机权限执行操作。
 3. **接收回执**　`ReplyDeviceCall` 按设备与调用标识提交结果。若连接中断，先核实执行记录。已有回执时复用原结果，无法确认时保留待核实状态。
 
-设备订阅与应答见 [Devices.rs](armillarium/src/Http/Devices.rs)，传输协调见 [Transfers.rs](armillarium/src/Http/Transfers.rs)。执行端如何防止重复写入见[内核回执规则](https://github.com/Violaria/Kernel/blob/main/README.md#写入成功但未收到回执)。
+设备订阅与应答见 [Devices.rs](armillarium/src/Http/Devices.rs)，传输协调见 [Transfers.rs](armillarium/src/Http/Transfers.rs)。执行端如何防止重复写入见[内核回执规则](https://gitlab.rothmary.com/Armillary/Kernel/-/blob/main/README.md#写入成功但未收到回执)。
 
 ### 工作区与执行环境隔离
 
@@ -447,7 +446,7 @@ Armillarium 可独立接入 SearXNG 和 Brave Search。本地模型可通过工�
 
 ## 沙箱管理
 
-![沙箱列表显示常驻与独享模式、就绪状态和停机后的操作](images/readme/guests.png)
+![沙箱列表显示常驻与独享模式、就绪状态和停机后的操作](docs/images/readme/guests.png)
 
 示例中的 `build-linux` 可供多个会话使用，`review-pr` 由单个会话独享。已停止的 `docs-preview` 可以重新启动、重置或销毁。
 
@@ -469,11 +468,11 @@ Armillarium 可独立接入 SearXNG 和 Brave Search。本地模型可通过工�
 
 **观察、使用和管理权限按实例分别授予。** 服务端提供相应能力且操作者获授权时，网页控制台显示独立的「沙箱」页。
 
-- **观察**　通过 `arml sandbox list` 或网页查看来宾名称、所属主体和节点连接状态。列入观察清单不会授予会话执行权限，也不会自动启用管理功能。
+- **观察**　通过 `arml sandbox list` 或网页查看来宾名称、所属主体和节点连接状态。
 - **使用**　获准的会话可在指定工作区内执行任务。
-  - 节点在线仅表示设备已连接。开始工作前，系统还须核对虚拟机状态并实时检查工作区是否可用。
+  - 开始工作前，系统核对虚拟机状态并实时检查工作区是否可用。
   - 执行命令、打开终端、传输文件、委派子任务或从审批等待中恢复时，均须复核原绑定。
-  - 来宾离线时仍可继续对话。依赖该环境的工具报告不可用，系统不会将任务改派到物理机或其他设备。
+  - 来宾离线时仍可继续对话。依赖该环境的工具报告不可用。
 - **管理**　通过 `arml sandbox manage` 或网页管理实例。
   - 纳管已有虚拟机时，操作者须核对实例与来宾设备的身份。
   - 托管实例另列运行模式、代次、工作区检查结果、待批操作及其数据影响。
@@ -482,7 +481,7 @@ Armillarium 可独立接入 SearXNG 和 Brave Search。本地模型可通过工�
 #### 宿主机与来宾
 
 - **宿主管理服务**在创建实例前核验模板摘要，预留处理器、内存、存储和实例配额。
-- **隔离来宾**在 Linux KVM 的隔离配置下没有网卡，设备程序通过专用通道接收任务。智能体无权通过该通道操作物理宿主机或调用虚拟化管理接口。
+- **隔离来宾**在 Linux KVM 的隔离配置下没有网卡，设备程序通过专用通道接收任务。
 
 ### 成果导出与环境回收
 
@@ -499,7 +498,7 @@ Escapement 以工作流定义描述任务的依赖关系、输入输出契约、
 
 ### 流程创作与试运行
 
-![ConditionalDelivery 画布中三个上游节点向 deliver 提供输入](images/readme/workflow.png)
+![ConditionalDelivery 画布中三个上游节点向 deliver 提供输入](docs/images/readme/workflow.png)
 
 选中 `deliver` 后，右侧列出它从哪些节点取值。沿连线可分别追到 `approval`、`content` 和 `checkpoint`，再检查交付条件和输出变换。
 
@@ -516,7 +515,7 @@ JSON 配置文件、Rust Builder、网页画布及智能体生成的候选草稿
 
 ### 定时任务与事件触发
 
-![按上海时间每周一至周五九点运行基准报告，预览后续触发时间](images/readme/trigger.png)
+![按上海时间每周一至周五九点运行基准报告，预览后续触发时间](docs/images/readme/trigger.png)
 
 在发布前预览触发时间。示例要求工作日早上 9 点读取基准结果，标出 P95 首字延迟超过 400 ms 的测试，底部按 UTC 列出后续触发时间。
 
@@ -556,7 +555,7 @@ flowchart TD
 
 ## 构建与验证
 
-使用 Linux、支持 `openat2` 的内核、仓库固定的 Rust 工具链、Python 3 和 `protoc`。服务端使用仓内固定的 Protocol 与 Kernel 制品。网页由 Client 仓构建，完整发行的资源装配见[集成仓库](https://github.com/Violaria/Armillary/blob/main/README.md#运行平台与源码组织)。
+使用 Linux、支持 `openat2` 的内核、仓库固定的 Rust 工具链、Python 3 和 `protoc`。服务端使用仓内固定的 Protocol 与 Kernel 制品。网页由 Client 仓构建，完整发行的资源装配见[集成仓库](https://gitlab.rothmary.com/Armillary/Armillary/-/blob/main/README.md#运行平台与源码组织)。
 
 ```sh
 python3 tools/checkBoundaries.py
@@ -564,6 +563,54 @@ cargo test --workspace --locked
 cargo build --release --locked -p Armillarium
 ```
 
-排查运行差异时，先核对 [ServerConfiguration.rs](armillarium/src/ServerConfiguration.rs) 中的监听与实例配置，再根据会话、轮次或调用标识定位记录。工具执行与审批状态以服务端事件和执行端回执为准，浏览器连接状态只反映当前订阅。
+排查运行差异时，先核对 [ServerConfiguration.rs](armillarium/src/ServerConfiguration.rs) 中的监听与实例配置，再根据会话、轮次或调用标识定位记录。工具执行与审批状态以服务端事件和执行端回执为准。
 
-这份公开源码快照仅包含筛选后的实现与资料。
+## 历史参考
+
+[原英文工程说明](https://gitlab.rothmary.com/Armillary/Server/-/blob/main/REFERENCE.md)保留早期版本的命令、配置与验收记录。
+
+### Agent 接收移动终端控制通知
+
+主任务通过 `ListPhones` 列出或使用终端后，人工接管、暂停和恢复会在下一轮模型请求中通知该任务。通知只含终端 ID、状态和操作约束，传递前复查权限与绑定。接管期间仍可查询已授权终端，状态为 `Human`，操作返回 `Phone.Protected`。恢复后先调用 `PhoneObserve` 重新观察，不能用旧页面的引用继续操作。
+
+同一终端在两轮之间多次切换时，以最近的状态为准。
+
+### 只读观看移动终端
+
+在 Unix 上可单独配置 `PhoneWatches`。键为终端 ID，示例值为 `{"Principal":"owner","BindingRevision":3,"Socket":"/run/armillary/screen/android.sock","Controllers":true}`。设置前核对终端、登记项和当前绑定。改绑时重新核对并更新配置。
+
+登录者须属于指定主体，有 `Phones:Read` 和该终端的读取范围。`Controllers` 允许同时持有 `Phones:Control` 和 `Approvals:Write` 的操作者观看。也可以单独设置 `ViewerKeys`，填写允许只读观看的密钥 ID 数组，不填写密钥内容。两者默认关闭。
+
+画面源使用私有目录下的 Unix 套接字，每次连接只发送一张不超过 512 KiB 的 JPEG 后关闭。Client 的 `tools/androidScreen.py` 提供同机 Android 采集实现。
+
+### 可选的网页投屏
+
+已有 HTTPS 浏览器投屏服务时，可在服务端配置 `PhoneScreens`。键为移动终端 ID，值为 `{"BindingRevision":3,"Url":"https://screen.example/view"}`。填写当前绑定修订和只对应这台终端的可信页面。URL 禁止携带凭据，投屏服务需自行限制访问并允许网页嵌入。换接后重新核实投屏目标并更新修订。
+
+控制面板只在接管成功后加载投屏。关闭面板停止显示，终端继续由人工控制。选择「结束接管」恢复 Agent 控制。
+
+### 可选的移动终端目录
+
+管理端从「移动终端」进入，或请求 `GET /Api/V3/Phones`。主机上的模拟器和 USB 真机使用独立的本机连接。
+
+在配置文件顶层加入 `PhoneConnectors`，指定接入标识、主体 ID、显示名称和私有套接字的绝对路径。连接进程和 Armillarium 由同一 Unix 用户运行，套接字的直接父目录权限为 0700。
+
+```json
+{"PhoneConnectors":{"Local":{"Principal":"owner","Name":"Local","Socket":"/home/owner/.local/run/armillary/mobile.sock"}}}
+```
+
+用 `armillary phone serve Local /home/owner/.local/run/armillary/mobile.sock` 启动有 ADB 访问权的连接进程。网页选择「接入移动终端」时才发起扫描。接入标识在 Host 内唯一，协议 3.0 移动资源中的 `Device` 字段承载该标识。
+
+迁移已核验的专用连接时，先保存配置和状态，停止原连接进程。沿用原接入标识和主体，在原状态目录把 `device.json` 中的 `Phones` 数组单独保存为 `phones.json` 中同名字段。保留原控制文件和回执目录。确认终端 ID、绑定版本、控制状态和应用权限后，再移除原专用设备登记。通用计算设备仍使用自己的连接。
+
+| 用途 | 凭据范围 |
+| --- | --- |
+| 管理清单 | `Phones:Read` 和 `Grants.Phones` 中指定的 ID |
+| 查看候选、认领与换接 | 另需 `Phones:Manage` 和全部手机范围。候选尚无 PhoneId |
+| 解除绑定 | 读取和管理权限，且范围包含该手机 |
+| 暂停、接管、交还 | 读取、`Phones:Control` 和 `Approvals:Write`，节点登记须开启 RemoteHandoff |
+| 使用手机工具 | `Phones:Use`、实际手机范围及配方中相应的绑定修订、应用、动作和工具名 |
+
+管理员主体及其管理员密钥（持有 `Principals:Write`）拥有全部四项手机权限和全部终端。schema 62 为升级前签发的管理员密钥补齐这些权限，限定了指定终端的主体和密钥保持原范围。其他主体和密钥由管理者按上表分别配置。设备连接密钥只用于接入节点。旧接管接口还检查原节点、会话读写权限和当前绑定。
+
+升级前暂停工作并备份一致的数据库及运行目录。升级后若存在手机记录、变更、独立授权或待核对状态，请勿直接运行旧版或修改 user_version。核清操作、隔离变更后的节点并还原一致快照后再恢复服务。启用 Agent 能力还须配置 Jobs.ListPhonesDescription 和对应的 Jobs.PhoneDescriptions。自有应用需要经过审核的隔离适配器。

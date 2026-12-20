@@ -78,6 +78,7 @@ impl SkillTools {
             .clone();
         let ImplementationDigest=Digest(&ArmillaryServerPorts::StableJson::ToVec(&json!({"Version":"inlineSkills","Description":Description,"Schema":Schema,"Skills":Skills})).expect("JSON"));
         Some(ToolSpec {
+            Freeform: None,
             Name: "Skill".into(),
             Description,
             InputSchema: Schema,

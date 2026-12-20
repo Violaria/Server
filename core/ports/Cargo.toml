@@ -21,5 +21,6 @@ subtle = "2.6"
 futures-util.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
+base64 = "0.22"
 [lints]
 workspace = true

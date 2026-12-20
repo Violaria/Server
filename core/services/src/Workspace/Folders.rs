@@ -662,6 +662,20 @@ impl Reaches for Devices {
         Call: &ToolCall,
         Preview: Option<&ToolPreview>,
     ) -> Result<ToolResult> {
+        if self
+            .Store
+            .Folder(&Folder.Id)
+            .await?
+            .is_none_or(|Now| Now.Unmounted == Some(true))
+        {
+            return Ok(Failure(
+                Call,
+                Fault::New(
+                    "Workspace.Unmounted",
+                    format!("{} is unmounted; mount it again to work in it", Folder.Path),
+                ),
+            ));
+        }
         let Changes = Preview.is_some();
         // A read may run twice; a change is recorded by the device under an
         // ID that a retry repeats.
@@ -1003,14 +1017,21 @@ impl WorkspaceService {
             .await?;
         self.DeviceView(Caller, Id).await
     }
-    /// Forgets a folder of a device of the caller that no Session uses.
-    pub async fn DeleteFolder(&self, Caller: &Caller, Device: &str, Id: &str) -> Result<()> {
+    /// Unmounts a folder of a device of the caller; its Sessions are kept
+    /// and not found until it is mounted again.
+    pub async fn UnmountFolder(&self, Caller: &Caller, Device: &str, Id: &str) -> Result<()> {
         self.Identity.ReachDevice(Caller, Device).await?;
-        if self.Store.DeleteFolder(Device, Id).await? {
+        if self.Store.UnmountFolder(Device, Id).await? {
             Ok(())
         } else {
             Err(Absent())
         }
+    }
+    /// Mounts an unmounted folder of a device of the caller again; the
+    /// device mounts it at its next reconciliation when it unmounted it.
+    pub async fn MountFolder(&self, Caller: &Caller, Device: &str, Id: &str) -> Result<Folder> {
+        self.Identity.ReachDevice(Caller, Device).await?;
+        self.Store.MountFolder(Device, Id).await?.ok_or_else(Absent)
     }
     pub async fn NameFolder(
         &self,

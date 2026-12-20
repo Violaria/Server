@@ -52,10 +52,24 @@ pub(super) fn Assemble(ParameterPlan: ParameterPlan) -> Result<crate::Parameters
     }
     ParameterPlan.Finish(&Consumed, Fields, vec![])
 }
-fn ToolDefinitions(Tools: &[ToolSpec]) -> Value {
+fn ToolDefinitions(Tools: &[ToolSpec], Grammar: bool) -> Value {
     // Responses defaults to strict schemas. Existing Runtime tools intentionally
     // allow optional arguments; declare non-strict instead of rewriting schemas.
-    json!(Tools.iter().map(|Tool| json!({"type":"function","name":Tool.Name,"description":Tool.Description,"parameters":Tool.InputSchema,"strict":false})).collect::<Vec<_>>())
+    json!(Tools.iter().map(|Tool| match (&Tool.Freeform, Grammar) {
+        (Some(Format), true) => json!({"type":"custom","name":Tool.Name,"description":Tool.Description,
+            "format":{"type":"grammar","syntax":Format.Syntax.to_lowercase(),"definition":Format.Definition}}),
+        _ => json!({"type":"function","name":Tool.Name,"description":Tool.Description,"parameters":Tool.InputSchema,"strict":false}),
+    }).collect::<Vec<_>>())
+}
+/// The names of the tools a request sends as grammar tools.
+fn GrammarNames(Body: &Value) -> BTreeSet<String> {
+    Body["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|Tool| Tool["type"] == "custom")
+        .filter_map(|Tool| Tool["name"].as_str().map(str::to_owned))
+        .collect()
 }
 /// A terminal status of a background response, as the state of its operation.
 pub(super) fn RemoteState(Status: &str) -> &'static str {
@@ -73,7 +87,11 @@ pub(super) fn WireRole(Message: &Message) -> String {
 /// A message as Responses input items. Media a user attached go first, in one
 /// user item; a medium this request does not send, and provider activity from
 /// another model, become text.
-fn Neutral(Message: &Message, Media: &Media::Media) -> Result<Vec<Value>> {
+fn Neutral(
+    Message: &Message,
+    Media: &Media::Media,
+    Grammar: &BTreeSet<String>,
+) -> Result<Vec<Value>> {
     let (mut Attached, mut Items) = (vec![], vec![]);
     for Block in &Message.Blocks {
         match Block.Kind.as_str() {
@@ -122,7 +140,16 @@ fn Neutral(Message: &Message, Media: &Media::Media) -> Result<Vec<Value>> {
                     .ToolCall
                     .as_ref()
                     .ok_or_else(|| Error("Missing function call"))?;
-                Items.push(json!({"type":"function_call","call_id":Call.Id,"name":Call.Name,"arguments":ArmillaryServerPorts::StableJson::ToString(&Call.Arguments).expect("JSON")}));
+                if Grammar.contains(&Call.Name) {
+                    let Input = Call.Arguments["Input"]
+                        .as_str()
+                        .ok_or_else(|| Error("Missing custom tool input"))?;
+                    Items.push(
+                        json!({"type":"custom_tool_call","call_id":Call.Id,"name":Call.Name,"input":Input}),
+                    );
+                } else {
+                    Items.push(json!({"type":"function_call","call_id":Call.Id,"name":Call.Name,"arguments":ArmillaryServerPorts::StableJson::ToString(&Call.Arguments).expect("JSON")}));
+                }
             }
             "ToolResult" if Message.Role == "Tool" => {
                 let Result = Block
@@ -143,9 +170,12 @@ fn Neutral(Message: &Message, Media: &Media::Media) -> Result<Vec<Value>> {
                     );
                     json!(Parts)
                 };
-                Items.push(
-                    json!({"type":"function_call_output","call_id":Result.CallId,"output":Output}),
-                );
+                let Kind = if Grammar.contains(&Result.Name) {
+                    "custom_tool_call_output"
+                } else {
+                    "function_call_output"
+                };
+                Items.push(json!({"type":Kind,"call_id":Result.CallId,"output":Output}));
             }
             _ => {
                 return Err(Fault::New(
@@ -176,7 +206,7 @@ pub(super) fn ValidateResponsesHistory(
 ) -> Result<()> {
     for Message in Messages {
         if !ArmillaryServerPorts::Native::ValidateReplay(Context, Message, Format)? {
-            Neutral(Message, &Media::Media::default())?;
+            Neutral(Message, &Media::Media::default(), &BTreeSet::new())?;
         }
     }
     Ok(())
@@ -198,6 +228,7 @@ impl NativeApi for ResponsesDriver {
         "8dada8a0fe6d3d2d70b3734ed51057b2f315d97e38b578ae53f4fde20bfdda4c";
     const Format: &'static str = ResponseFormat;
     const Protocol: &'static str = "responses";
+    const GrammarTools: bool = true;
     const Refusals: &'static [u16] = Refusals;
     const Profiles: &'static [&'static str] = &["NativeTools", "Media", "Background"];
     const Media: &'static [&'static str] = &["ImageInput", "DocumentInput"];
@@ -410,7 +441,10 @@ pub(super) fn Prepare<T: NativeApi>(
         }
     }
     let Stream = StreamParameter(Parameters);
-    let mut Definitions = ToolDefinitions(Tools).as_array().expect("array").clone();
+    let mut Definitions = ToolDefinitions(Tools, T::GrammarTools)
+        .as_array()
+        .expect("array")
+        .clone();
     Definitions.extend(Hosted);
     let mut Constraints = vec![FieldConstraint {
         Pointer: "/stream",
@@ -471,6 +505,7 @@ pub(super) async fn Encode<T: NativeApi>(
 ) -> Result<()> {
     let Media = Media::Media::Load(Context, Api.Responses(), Messages, T::Media, true).await?;
     let mut Items = History::Prefix(Context, Messages)?;
+    let Grammar = GrammarNames(&Request.Body);
     for Message in Messages {
         if let Some(Payload) = Api.Responses().Replay(Context, Message, T::Format).await? {
             let Output = Payload.Continuation["output"]
@@ -478,7 +513,7 @@ pub(super) async fn Encode<T: NativeApi>(
                 .ok_or_else(|| Error("Responses continuation has no output items"))?;
             Items.extend(Output.iter().cloned());
         } else {
-            Items.extend(Neutral(Message, &Media)?);
+            Items.extend(Neutral(Message, &Media, &Grammar)?);
         }
     }
     Request.Body["input"] = json!(Items);

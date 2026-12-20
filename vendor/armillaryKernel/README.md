@@ -1,6 +1,6 @@
 # Armillary Kernel
 
-[Armillary 总览](https://github.com/Violaria/Armillary/blob/main/README.md) · [协议](https://github.com/Violaria/Protocol/blob/main/README.md) · [服务端](https://github.com/Violaria/Server/blob/main/README.md) · [客户端](https://github.com/Violaria/Client/blob/main/README.md)
+[Armillary 总览](https://gitlab.rothmary.com/Armillary/Armillary/-/blob/main/README.md) · [协议](https://gitlab.rothmary.com/Armillary/Protocol/-/blob/main/README.md) · [服务端](https://gitlab.rothmary.com/Armillary/Server/-/blob/main/README.md) · [客户端](https://gitlab.rothmary.com/Armillary/Client/-/blob/main/README.md)
 
 **Kernel 是服务端与原生客户端共用的 Rust 执行内核。** 在 Armillary 各仓中，它仅依赖 Protocol。执行规则由内核统一实现，数据库事务、网络传输和本机驱动由各端接入。
 
@@ -14,7 +14,7 @@
 - **检查包含关系**　`Within` 判断一份授权是否完全落在另一份授权内，可用于检查委派边界。
 - **检查单项资源**　`Grants` 判断指定标识是否在允许范围内。获得某项操作权限后，仍须检查目标资源。
 
-授权限定可以做什么，审批确认这一次操作。执行前若目标或文件版本已经变化，原预览无法覆盖新的变更。[服务端审批流程](https://github.com/Violaria/Server/blob/main/README.md#授权审批与执行记录)负责保存等待状态和恢复执行。
+授权限定可以做什么，审批确认这一次操作。执行前若目标或文件版本已经变化，原预览无法覆盖新的变更。[服务端审批流程](https://gitlab.rothmary.com/Armillary/Server/-/blob/main/README.md#授权审批与执行记录)负责保存等待状态和恢复执行。
 
 ## 工具派发与结果校验
 
@@ -61,6 +61,4 @@ cargo test --workspace --locked
 
 检查回执语义时，优先阅读 [Attempts.rs](src/Attempts.rs) 中的 `OnlyNewAttemptsReachTheDriver` 和 `InterruptedAndUnrecordedAttemptsAreNeverRetried`。前者验证重复请求会复用已有结果，后者覆盖中断和回执记录失败。
 
-[release.py](tools/release.py) 导出内核前会比对消费方与内核使用的 Protocol 修订。Server 和 Client 必须使用同一份内核制品。对应提交与文件摘要由集成仓库的[源码组合检查](https://github.com/Violaria/Armillary/blob/main/README.md#从协议追到执行端)核对。
-
-这份公开源码快照仅包含筛选后的实现与资料。
+[release.py](tools/release.py) 导出内核前会比对消费方与内核使用的 Protocol 修订。Server 和 Client 必须使用同一份内核制品。对应提交与文件摘要由集成仓库的[源码组合检查](https://gitlab.rothmary.com/Armillary/Armillary/-/blob/main/README.md#从协议追到执行端)核对。

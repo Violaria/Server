@@ -6,8 +6,8 @@ use ArmillaryProtocol::{
 use ArmillaryServerCore::DeviceChannel;
 use ArmillaryServerPorts::Sandboxes::Boot;
 
-/// The largest answer of a device: two captured outputs in JSON.
-pub(crate) const ReplyBytes: u64 = 4 * 1024 * 1024;
+/// The largest answer of a device: two captured outputs, or an image Read returns, in JSON.
+pub(crate) const ReplyBytes: u64 = 8 * 1024 * 1024;
 const KeepAlive: Duration =
     Duration::from_millis(ArmillaryProtocol::LimitEventKeepAliveMilliseconds);
 
@@ -185,16 +185,28 @@ pub(crate) async fn UpdateDevice(
             .await?,
     ))
 }
-pub(crate) async fn DeleteFolder(
+pub(crate) async fn UnmountFolder(
     Extension(Caller): Extension<ArmillaryServerCore::Caller>,
     State(Service): State<Arc<Service>>,
     RoutePath((Device, FolderId)): RoutePath<(String, String)>,
 ) -> Api<Value> {
     Service
         .Workspace
-        .DeleteFolder(&Caller, &Device, &FolderId)
+        .UnmountFolder(&Caller, &Device, &FolderId)
         .await?;
     Ok(Json(json!({})))
+}
+pub(crate) async fn MountFolder(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath((Device, FolderId)): RoutePath<(String, String)>,
+) -> Api<ArmillaryProtocol::Folder> {
+    Ok(Json(
+        Service
+            .Workspace
+            .MountFolder(&Caller, &Device, &FolderId)
+            .await?,
+    ))
 }
 pub(crate) async fn NameFolder(
     Extension(Caller): Extension<ArmillaryServerCore::Caller>,
