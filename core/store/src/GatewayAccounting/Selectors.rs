@@ -107,7 +107,7 @@ async fn ValidateLink(
         || Saved.CandidateId.is_some()
         || !matches!(&Saved.Policy, ModelCandidateSelection::Model(Selection)
             if Selection.Binding.Id == Binding.Id
-                && ArmillaryServerPorts::Prompts::Names(&Selection.Prompt, &Value.Selector.Prompt.Reference))
+                && ArmillaryServerPorts::Prompts::Names(&Selection.Prompt, Value.Selector.Prompt.Reference.as_ref()))
     {
         return Err(Conflict());
     }

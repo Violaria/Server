@@ -89,6 +89,7 @@ fn Staged(Store: &Store, Id: &str, File: u64, Index: u64) -> PathBuf {
 /// The call a device runs for its end of a transfer.
 fn Call(Id: String, Kind_: DeviceCallKind, Arguments: Value) -> DeviceCall {
     DeviceCall {
+        Project: None,
         Id,
         Kind: Kind_,
         Path: None,
@@ -384,6 +385,7 @@ impl JobExecutor for Transfer {
             self.Devices.Tell(
                 &Device.Id,
                 &DeviceCall {
+                    Project: None,
                     Id: format!("{}-{Role}", Context.JobId),
                     Kind: DeviceCallKind::Cancel,
                     Path: None,

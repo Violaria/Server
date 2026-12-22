@@ -1789,7 +1789,14 @@ async fn LanguageSelectionsAreAtomicExactAndFrozen() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Legacy = Seed(&Store).await;
-    assert_eq!(Legacy.Prompts["System"].Reference.Language, None);
+    assert_eq!(
+        Legacy.Prompts["System"]
+            .Reference
+            .as_ref()
+            .unwrap()
+            .Language,
+        None
+    );
     let Def = json!({"Id":"Review","Revision":1,"x-editor-note":"Retain","Variables":["path"],"Variants":{
         "EN":"Describe the observed failure.","la":"Describe the observed failure.","zh-cn":"列出 {{path}} 的触发条件。"}});
     let Accepted = Store
@@ -1873,7 +1880,12 @@ async fn LanguageSelectionsAreAtomicExactAndFrozen() {
         .unwrap();
     assert_eq!(Cn.Prompts["System"].Content, "列出 src 的触发条件。");
     assert_eq!(
-        Cn.Prompts["System"].Reference.Language.as_deref(),
+        Cn.Prompts["System"]
+            .Reference
+            .as_ref()
+            .unwrap()
+            .Language
+            .as_deref(),
         Some("zh-CN")
     );
     assert_eq!(Cn.Prompts["Compact"], En.Prompts["Compact"]);
@@ -1883,8 +1895,16 @@ async fn LanguageSelectionsAreAtomicExactAndFrozen() {
     Store.PublishConfig("Prompts", 1, Next).await.unwrap();
     // The family names its prompt by ID: a new resolution takes the newest revision in the same language.
     let Revised = Store.Resolve(&Key("check"), &Empty).await.unwrap().Prompts;
-    assert_eq!(Revised["System"].Reference.Revision, 2);
-    assert_eq!(Revised["System"].Reference.Language.as_deref(), Some("en"));
+    assert_eq!(Revised["System"].Reference.as_ref().unwrap().Revision, 2);
+    assert_eq!(
+        Revised["System"]
+            .Reference
+            .as_ref()
+            .unwrap()
+            .Language
+            .as_deref(),
+        Some("en")
+    );
     assert_eq!(Revised["System"].Content, "Revised");
     assert_eq!(Revised["Compact"], Revised["System"]);
     assert_eq!(

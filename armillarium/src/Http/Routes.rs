@@ -216,6 +216,7 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("CancelModelCall", CancelModelCall),
         Operation("ListRecipes", ListRecipes),
         Operation("GetRecipe", GetRecipe),
+        Operation("GetRecipeAvatar", GetRecipeAvatar),
         Operation("CreateRecipeRun", CreateRecipeRun),
         Operation("ListPrincipals", ListPrincipals),
         Operation("CreatePrincipal", CreatePrincipal),

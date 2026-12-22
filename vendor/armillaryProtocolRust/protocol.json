@@ -45,7 +45,8 @@
       "type": "string",
       "enum": [
         "None",
-        "Reference"
+        "Reference",
+        "Compose"
       ]
     },
     "VersionRef": {
@@ -388,6 +389,14 @@
         },
         "Reference": {
           "$ref": "#/$defs/PromptRef"
+        },
+        "Parts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/PromptPart"
+          }
         }
       },
       "required": [
@@ -415,6 +424,27 @@
               ]
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "Mode": {
+                "const": "Compose"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Parts"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "Parts"
+              ]
+            }
+          }
         }
       ]
     },
@@ -422,7 +452,8 @@
       "type": "object",
       "properties": {
         "Reference": {
-          "$ref": "#/$defs/PromptVersionRef"
+          "$ref": "#/$defs/PromptVersionRef",
+          "description": "The referenced prompt revision; absent for a composed prompt, whose parts are in Parts."
         },
         "Content": {
           "type": "string"
@@ -435,13 +466,99 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "Parts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/PromptPartSnapshot"
+          },
+          "description": "The parts of a composed prompt with their sources."
         }
       },
       "required": [
-        "Reference",
         "Content",
         "Sha256",
         "Variables"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "Reference"
+          ]
+        },
+        {
+          "required": [
+            "Parts"
+          ]
+        }
+      ]
+    },
+    "PromptDocumentSnapshot": {
+      "type": "object",
+      "properties": {
+        "Base": {
+          "$ref": "#/$defs/VersionRef"
+        },
+        "Path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "Sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "Base",
+        "Path",
+        "Sha256"
+      ],
+      "additionalProperties": false
+    },
+    "PromptPartSnapshot": {
+      "type": "object",
+      "properties": {
+        "Prompt": {
+          "$ref": "#/$defs/PromptVersionRef"
+        },
+        "Document": {
+          "$ref": "#/$defs/PromptDocumentSnapshot"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "Prompt"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "Document"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "Document"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "Prompt"
+                ]
+              }
+            ]
+          }
+        }
       ]
     },
     "PermissionPolicy": {
@@ -648,6 +765,20 @@
         },
         "Without": {
           "$ref": "#/$defs/SettingsExclusions"
+        },
+        "Display": {
+          "$ref": "#/$defs/RecipeDisplay"
+        },
+        "ProjectFiles": {
+          "description": "The project files the settings levels choose, set by the Host when a Session's configuration is frozen: false turns them off, an object names the files and whether ancestors are read.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/ProjectFileRequest"
+            }
+          ]
         }
       },
       "required": [
@@ -7057,10 +7188,24 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2048,
-          "description": "One fact in a few sentences, at most 2048 UTF-8 bytes."
+          "description": "One fact or lesson in a few sentences, at most 2048 UTF-8 bytes."
         },
         "Replaces": {
           "$ref": "#/$defs/MemoryEntryReplace"
+        },
+        "Kind": {
+          "$ref": "#/$defs/MemoryEntryKind"
+        },
+        "Tools": {
+          "type": "array",
+          "description": "The tools this entry applies to, by name.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "maxItems": 8,
+          "uniqueItems": true
         }
       },
       "required": [
@@ -9108,6 +9253,9 @@
             "$ref": "#/$defs/MemorySourceProvenance"
           },
           "maxItems": 100
+        },
+        "Entry": {
+          "$ref": "#/$defs/MemoryEntryState"
         }
       },
       "required": [
@@ -9747,6 +9895,9 @@
         },
         "Knowledge": {
           "$ref": "#/$defs/KnowledgeRecallPolicy"
+        },
+        "Reflection": {
+          "$ref": "#/$defs/MemoryReflectionPolicy"
         }
       },
       "required": [
@@ -10402,6 +10553,9 @@
             "maxLength": 4096
           },
           "maxItems": 16
+        },
+        "Entry": {
+          "$ref": "#/$defs/MemoryEntryState"
         }
       },
       "required": [
@@ -18418,6 +18572,9 @@
         },
         "Budget": {
           "$ref": "#/$defs/Budget"
+        },
+        "Display": {
+          "$ref": "#/$defs/RecipeDisplayView"
         }
       },
       "required": [
@@ -20582,6 +20739,9 @@
         },
         "Without": {
           "$ref": "#/$defs/SettingsExclusions"
+        },
+        "Display": {
+          "$ref": "#/$defs/RecipeDisplay"
         }
       },
       "required": [
@@ -21931,6 +22091,71 @@
       "additionalProperties": false,
       "description": "A prompt reference by ID, with the language to use. Like ConfigRef it has no revision."
     },
+    "PromptDocumentRef": {
+      "type": "object",
+      "description": "A file of a knowledge base that can read files. Naming the base binds nothing to the Recipe.",
+      "properties": {
+        "Base": {
+          "$ref": "#/$defs/ConfigRef",
+          "description": "A CapabilityBindings configuration of Text.Retrieve."
+        },
+        "Path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^[^/\\\\\\x00-\\x1f][^\\\\\\x00-\\x1f]*$",
+          "description": "Relative, separated by /, without . or .. segments."
+        }
+      },
+      "required": [
+        "Base",
+        "Path"
+      ],
+      "additionalProperties": false
+    },
+    "PromptPart": {
+      "type": "object",
+      "properties": {
+        "Prompt": {
+          "$ref": "#/$defs/PromptRef"
+        },
+        "Document": {
+          "$ref": "#/$defs/PromptDocumentRef"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "Prompt"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "Document"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "Document"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "Prompt"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
     "PromptVersionRef": {
       "type": "object",
       "description": "The exact prompt revision a snapshot embeds or an execution used, with the language rendered.",
@@ -22609,6 +22834,10 @@
         },
         "Preview": {
           "$ref": "#/$defs/ToolPreview"
+        },
+        "Project": {
+          "$ref": "#/$defs/ProjectFileRequest",
+          "description": "For Describe: the instruction files to read; without it the device reads its default names."
         }
       },
       "required": [
@@ -23625,6 +23854,121 @@
         }
       }
     },
+    "RecipeAvatar": {
+      "type": "object",
+      "description": "An image of at most 64 KiB, checked against its media type by its bytes.",
+      "properties": {
+        "MediaType": {
+          "type": "string",
+          "enum": [
+            "image/png",
+            "image/webp",
+            "image/jpeg"
+          ]
+        },
+        "Data": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 87384,
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+        }
+      },
+      "required": [
+        "MediaType",
+        "Data"
+      ],
+      "additionalProperties": false
+    },
+    "RecipeDisplay": {
+      "type": "object",
+      "description": "How clients present a Recipe.",
+      "properties": {
+        "Description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "Color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "Avatar": {
+          "$ref": "#/$defs/RecipeAvatar"
+        }
+      },
+      "additionalProperties": false,
+      "required": []
+    },
+    "RecipeAvatarView": {
+      "type": "object",
+      "properties": {
+        "MediaType": {
+          "type": "string",
+          "enum": [
+            "image/png",
+            "image/webp",
+            "image/jpeg"
+          ]
+        },
+        "Sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "MediaType",
+        "Sha256"
+      ],
+      "additionalProperties": false
+    },
+    "RecipeDisplayView": {
+      "type": "object",
+      "description": "A Recipe's display in the catalog; the avatar's bytes are read by its digest.",
+      "properties": {
+        "Description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "Color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "Avatar": {
+          "$ref": "#/$defs/RecipeAvatarView"
+        }
+      },
+      "additionalProperties": false,
+      "required": []
+    },
+    "ProjectFileRequest": {
+      "type": "object",
+      "description": "Which instruction files a workspace supplies.",
+      "properties": {
+        "Names": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+$"
+          },
+          "description": "File names read in this order."
+        },
+        "Ancestors": {
+          "type": "boolean",
+          "description": "Read the names in the ancestor folders too, outermost first, up to the nearest repository root, or else up to and excluding the user's home folder and the filesystem root."
+        }
+      },
+      "required": [
+        "Names"
+      ],
+      "additionalProperties": false
+    },
     "DeviceShellStart": {
       "type": "object",
       "properties": {
@@ -23979,10 +24323,24 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2048,
-          "description": "One fact in a few sentences, at most 2048 UTF-8 bytes."
+          "description": "One fact or lesson in a few sentences, at most 2048 UTF-8 bytes."
         },
         "Replaces": {
           "$ref": "#/$defs/MemoryEntryReplace"
+        },
+        "Kind": {
+          "$ref": "#/$defs/MemoryEntryKind"
+        },
+        "Tools": {
+          "type": "array",
+          "description": "The tools this entry applies to, by name.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "maxItems": 8,
+          "uniqueItems": true
         }
       },
       "required": [
@@ -23998,6 +24356,17 @@
         },
         "Replaced": {
           "$ref": "#/$defs/MemorySourceRef"
+        },
+        "State": {
+          "$ref": "#/$defs/MemoryEntryState"
+        },
+        "Similar": {
+          "type": "array",
+          "description": "Other entries of the archive closest to the written text.",
+          "items": {
+            "$ref": "#/$defs/MemoryEntryMatch"
+          },
+          "maxItems": 3
         }
       },
       "required": [
@@ -24029,6 +24398,9 @@
         },
         "Kind": {
           "$ref": "#/$defs/MemorySourceKind"
+        },
+        "State": {
+          "$ref": "#/$defs/MemoryEntryState"
         }
       },
       "required": [
@@ -29036,7 +29408,15 @@
           "$ref": "#/$defs/SettingsPermissions"
         },
         "ProjectFiles": {
-          "type": "boolean"
+          "description": "false turns project files off, true reads the default names, an object chooses names and ancestors.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/ProjectFileRequest"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -30491,6 +30871,151 @@
       "required": [
         "Kind",
         "Patch"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryEntryKind": {
+      "type": "string",
+      "enum": [
+        "Fact",
+        "Lesson"
+      ],
+      "description": "Fact: what is true, such as a preference, convention or decision. Lesson: how to act in a situation, learned from an outcome."
+    },
+    "MemoryEntryState": {
+      "type": "object",
+      "description": "What an entry is and how well it held.",
+      "properties": {
+        "Kind": {
+          "$ref": "#/$defs/MemoryEntryKind"
+        },
+        "Tools": {
+          "type": "array",
+          "description": "The tools this entry applies to, by name.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "CreatedAt": {
+          "type": "string",
+          "description": "RFC 3339 time of the first write."
+        },
+        "VerifiedAt": {
+          "type": "string",
+          "description": "RFC 3339 time it last held."
+        },
+        "Held": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Failed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Review": {
+          "type": "boolean",
+          "description": "The entry failed at least once and at least as often as it held."
+        }
+      },
+      "required": [
+        "Kind",
+        "CreatedAt",
+        "Held",
+        "Failed",
+        "Review"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryVerifyInput": {
+      "type": "object",
+      "properties": {
+        "Memory": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Entry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "Held": {
+          "type": "boolean",
+          "description": "True when the entry proved right in this work, false when it proved wrong or misleading."
+        },
+        "Note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "What showed it."
+        }
+      },
+      "required": [
+        "Memory",
+        "Entry",
+        "Held"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryEntryVerifyResult": {
+      "type": "object",
+      "properties": {
+        "Entry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "State": {
+          "$ref": "#/$defs/MemoryEntryState"
+        }
+      },
+      "required": [
+        "Entry",
+        "State"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryReflectionSignal": {
+      "type": "string",
+      "enum": [
+        "ToolFailed",
+        "ApprovalDenied",
+        "OutcomeUnknown",
+        "Reconciled",
+        "RunFailed",
+        "RunInterrupted",
+        "RunCompleted"
+      ]
+    },
+    "MemoryReflectionPolicy": {
+      "type": "object",
+      "description": "After a Run that shows one of Signals, the Host runs Recipe once on a digest of that Run to keep what it teaches in memory.",
+      "properties": {
+        "Recipe": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "The Recipe that reflects, by name."
+        },
+        "Signals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryReflectionSignal"
+          },
+          "minItems": 1,
+          "maxItems": 7,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "Recipe",
+        "Signals"
       ],
       "additionalProperties": false
     }

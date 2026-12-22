@@ -13,6 +13,7 @@ pub(crate) const Lease: Duration = Duration::from_secs(3600);
 const Unavailable: &[&str] = &[
     "MemoryWrite",
     "MemoryForget",
+    "MemoryVerify",
     "CronCreate",
     "CronList",
     "CronDelete",

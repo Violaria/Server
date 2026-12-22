@@ -100,6 +100,7 @@ impl Dependencies {
                 Research,
                 Hooks,
                 Workflows,
+                Notes: Notes.clone(),
             },
             Identity,
             Folders,

@@ -108,7 +108,11 @@ impl ConfigurationService {
             .collect();
         for Name in &Snapshot.Recipe.Permissions.AllowedTools {
             let Some(Tool) = Tools.iter().find(|Tool| &Tool.Name == Name) else {
-                if Idle.contains(Name) {
+                // A device tool is left out of a Session in a Host workspace.
+                if Idle.contains(Name)
+                    || (Snapshot.Folder.is_none()
+                        && ArmillaryTools::Folders::DeviceOnly.contains(&Name.as_str()))
+                {
                     continue;
                 }
                 return Err(
@@ -213,22 +217,17 @@ impl ConfigurationService {
             .Store
             .SettingsLayers(Owner, Workspace, Key, None)
             .await?;
-        if Local
-            && Layers
-                .Workspace
-                .as_ref()
-                .and_then(|Layer| Layer.ProjectFiles)
-                != Some(false)
-        {
+        if Local && let Some(Request) = Layers.ProjectRequest()? {
             let Directory = self
                 .Tools
                 .Workspaces
                 .get(Workspace)
                 .ok_or_else(|| Fault::New("Workspace.NotAuthorized", "Workspace is unavailable"))?
                 .clone();
-            Layers.Project = tokio::task::spawn_blocking(move || Directory.ProjectSettings())
-                .await
-                .map_err(|Error| Fault::New("Workspace.Missing", Error.to_string()))?;
+            Layers.Project =
+                tokio::task::spawn_blocking(move || Directory.ProjectSettings(&Request))
+                    .await
+                    .map_err(|Error| Fault::New("Workspace.Missing", Error.to_string()))?;
         }
         Ok(Layers)
     }
@@ -277,7 +276,12 @@ impl ConfigurationService {
             .await?;
         let mut Snapshot = self
             .Store
-            .ResolveWithLayers(Recipe, &Values, Some(&Layers))
+            .ResolveWithLayers(
+                Recipe,
+                &Values,
+                Some(&Layers),
+                &super::Documents::LiveDocuments(self),
+            )
             .await?;
         if Folder.is_some() {
             self.Identity.ReachMemory(Caller, &Snapshot)?;
@@ -391,7 +395,12 @@ impl ConfigurationService {
             };
             let mut Resolved = self
                 .Store
-                .ResolveWithLayers(&View.Recipe, Values, Layers.as_ref())
+                .ResolveWithLayers(
+                    &View.Recipe,
+                    Values,
+                    Layers.as_ref(),
+                    &super::Documents::FrozenDocuments::Of(Snapshot),
+                )
                 .await?;
             if let Some(Route) = &View.Model {
                 Routes::ChoosePrimaryRoute(&mut Resolved, Route);
@@ -587,7 +596,12 @@ impl ConfigurationService {
             .await?;
         let mut Snapshot = self
             .Store
-            .ResolveWithLayers(&Recipe, &Values, Some(&Layers))
+            .ResolveWithLayers(
+                &Recipe,
+                &Values,
+                Some(&Layers),
+                &super::Documents::LiveDocuments(self),
+            )
             .await?;
         Layers.Restrict(&mut Snapshot);
         self.Capabilities.Pin(&mut Snapshot).await?;

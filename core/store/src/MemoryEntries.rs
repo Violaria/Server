@@ -63,7 +63,210 @@ async fn AddProvenance(
     Ok(())
 }
 
+/// The current time as entry states record it.
+fn Now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+/// Records the kind and tools of a written entry. Text already stored keeps
+/// its state; a new or rewritten entry starts with no verifications.
+async fn PutState(
+    Connection: &mut sqlx::SqliteConnection,
+    Space: &MemorySpaceIdentity,
+    SourceId: &str,
+    Entry: &MemoryEntryWrite,
+    Kept: bool,
+) -> Result<()> {
+    let Kind = match Entry.Kind {
+        Some(MemoryEntryKind::Lesson) => "Lesson",
+        _ => "Fact",
+    };
+    let Tools = Entry
+        .Tools
+        .as_ref()
+        .filter(|Tools| !Tools.is_empty())
+        .map(Encode)
+        .transpose()?;
+    sqlx::query(if Kept {
+        "INSERT OR IGNORE INTO MemoryEntryStates(Authority,SpaceId,SourceId,Kind,Tools,CreatedAt) VALUES(?,?,?,?,?,?)"
+    } else {
+        "INSERT OR REPLACE INTO MemoryEntryStates(Authority,SpaceId,SourceId,Kind,Tools,CreatedAt) VALUES(?,?,?,?,?,?)"
+    })
+    .bind(&Space.Authority)
+    .bind(&Space.SpaceId)
+    .bind(SourceId)
+    .bind(Kind)
+    .bind(Tools)
+    .bind(Now())
+    .execute(&mut *Connection)
+    .await
+    .map_err(Database)?;
+    Ok(())
+}
+
+/// The state of each entry in `Ids` that has one.
+pub(crate) async fn States(
+    Connection: &mut sqlx::SqliteConnection,
+    Space: &MemorySpaceIdentity,
+    Ids: &[String],
+) -> Result<BTreeMap<String, MemoryEntryState>> {
+    let mut States = BTreeMap::new();
+    for Id in Ids.iter().filter(|Id| Memory::IsEntry(Id)) {
+        let Row = sqlx::query(
+            "SELECT Kind,Tools,CreatedAt,VerifiedAt,Held,Failed FROM MemoryEntryStates WHERE Authority=? AND SpaceId=? AND SourceId=?",
+        )
+        .bind(&Space.Authority)
+        .bind(&Space.SpaceId)
+        .bind(Id)
+        .fetch_optional(&mut *Connection)
+        .await
+        .map_err(Database)?;
+        if let Some(Row) = Row {
+            States.insert(Id.clone(), StateOf(&Row)?);
+        }
+    }
+    Ok(States)
+}
+
+fn StateOf(Row: &sqlx::sqlite::SqliteRow) -> Result<MemoryEntryState> {
+    let Held = Row.get::<i64, _>("Held") as u64;
+    let Failed = Row.get::<i64, _>("Failed") as u64;
+    Ok(MemoryEntryState {
+        Kind: if Row.get::<String, _>("Kind") == "Lesson" {
+            MemoryEntryKind::Lesson
+        } else {
+            MemoryEntryKind::Fact
+        },
+        Tools: Row
+            .get::<Option<String>, _>("Tools")
+            .map(|Tools| Decode(&Tools))
+            .transpose()?,
+        CreatedAt: Row.get("CreatedAt"),
+        VerifiedAt: Row.get("VerifiedAt"),
+        Held,
+        Failed,
+        Review: Failed > 0 && Failed >= Held,
+    })
+}
+
+/// Who verified an entry: the Session and Run of the call.
+pub struct VerifyOrigin<'a> {
+    pub SessionId: &'a str,
+    pub RunId: &'a str,
+}
+
 impl Store {
+    /// The state of each entry of `Archive` in `Ids` that has one.
+    pub async fn MemoryEntryStates(
+        &self,
+        Archive: &MemoryArchiveDefinition,
+        Ids: &[String],
+    ) -> Result<BTreeMap<String, MemoryEntryState>> {
+        let mut Connection = self.Pool.acquire().await.map_err(Database)?;
+        States(&mut Connection, &Archive.Identity, Ids).await
+    }
+
+    /// Active lessons of `Archive` that name one of `Tools`, newest first.
+    pub async fn MemoryLessonsFor(
+        &self,
+        Archive: &MemoryArchiveDefinition,
+        Tools: &[String],
+        Limit: u64,
+    ) -> Result<Vec<String>> {
+        if Tools.is_empty() {
+            return Ok(vec![]);
+        }
+        sqlx::query_scalar(
+            "SELECT s.SourceId FROM MemoryEntryStates s JOIN MemorySourceHeads h USING(Authority,SpaceId,SourceId)
+             WHERE s.Authority=? AND s.SpaceId=? AND s.Kind='Lesson' AND h.Deleted=0
+               AND EXISTS(SELECT 1 FROM json_each(s.Tools) t WHERE t.value IN (SELECT value FROM json_each(?)))
+             ORDER BY s.CreatedAt DESC LIMIT ?",
+        )
+        .bind(&Archive.Identity.Authority)
+        .bind(&Archive.Identity.SpaceId)
+        .bind(Encode(&Tools)?)
+        .bind(Limit as i64)
+        .fetch_all(&self.Pool)
+        .await
+        .map_err(Database)
+    }
+
+    /// Records that `Entry` held or failed under `OperationId`; repeating the
+    /// operation returns the state without counting it twice.
+    pub async fn VerifyMemoryEntry(
+        &self,
+        Archive: &MemoryArchiveDefinition,
+        Workspace: &str,
+        OperationId: &str,
+        Entry: &str,
+        Held: bool,
+        Note: Option<&str>,
+        Origin: Option<VerifyOrigin<'_>>,
+    ) -> Result<MemoryEntryState> {
+        if !Memory::IsEntry(Entry) {
+            return Err(MemoryArchiveAccess::Invalid(
+                "Only memory entries are verified",
+            ));
+        }
+        let Space = &Archive.Identity;
+        let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
+        AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
+        if Head(&mut Transaction, Space, Entry)
+            .await?
+            .is_none_or(|Current| Current.State != MemorySourceState::Active)
+        {
+            return Err(Stale());
+        }
+        let At = Now();
+        let Recorded = sqlx::query(
+            "INSERT OR IGNORE INTO MemoryEntryVerifications(Authority,SpaceId,SourceId,OperationId,Held,Note,SessionId,RunId,At) VALUES(?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(&Space.Authority)
+        .bind(&Space.SpaceId)
+        .bind(Entry)
+        .bind(OperationId)
+        .bind(Held)
+        .bind(Note)
+        .bind(Origin.as_ref().map(|Origin| Origin.SessionId))
+        .bind(Origin.as_ref().map(|Origin| Origin.RunId))
+        .bind(&At)
+        .execute(&mut **Transaction)
+        .await
+        .map_err(Database)?
+        .rows_affected()
+            == 1;
+        if Recorded {
+            sqlx::query(
+                "INSERT OR IGNORE INTO MemoryEntryStates(Authority,SpaceId,SourceId,Kind,CreatedAt) VALUES(?,?,?,'Fact',?)",
+            )
+            .bind(&Space.Authority)
+            .bind(&Space.SpaceId)
+            .bind(Entry)
+            .bind(&At)
+            .execute(&mut **Transaction)
+            .await
+            .map_err(Database)?;
+            sqlx::query(if Held {
+                "UPDATE MemoryEntryStates SET Held=Held+1,VerifiedAt=? WHERE Authority=? AND SpaceId=? AND SourceId=?"
+            } else {
+                "UPDATE MemoryEntryStates SET Failed=Failed+1 WHERE ?1 IS NOT NULL AND Authority=?2 AND SpaceId=?3 AND SourceId=?4"
+            })
+            .bind(&At)
+            .bind(&Space.Authority)
+            .bind(&Space.SpaceId)
+            .bind(Entry)
+            .execute(&mut **Transaction)
+            .await
+            .map_err(Database)?;
+        }
+        let State = States(&mut Transaction, Space, &[Entry.to_owned()])
+            .await?
+            .remove(Entry)
+            .ok_or_else(Stale)?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(State)
+    }
+
     /// Writes `Entry` into `Archive` under `OperationId`, deleting the entry it
     /// replaces in the same transaction. The same text keeps one source and
     /// gains a provenance; repeating an operation returns what it did.
@@ -82,9 +285,18 @@ impl Store {
         AuthorizeCurrent(&mut Transaction, Archive, Workspace).await?;
         if let Some(Written) = Done(&mut Transaction, Space, OperationId).await? {
             let Replaced = Done(&mut Transaction, Space, &Replacing).await?;
+            let State = States(
+                &mut Transaction,
+                Space,
+                std::slice::from_ref(&Written.SourceId),
+            )
+            .await?
+            .remove(&Written.SourceId);
             return Ok(MemoryEntryResult {
                 Entry: Written,
                 Replaced,
+                State,
+                Similar: None,
             });
         }
         let SourceId = Memory::EntryId(&Entry.Content);
@@ -131,6 +343,9 @@ impl Store {
             _ => None,
         };
         let Existing = Head(&mut Transaction, Space, &SourceId).await?;
+        let Kept = Existing
+            .as_ref()
+            .is_some_and(|Current| Current.State == MemorySourceState::Active);
         let Written = match Existing {
             Some(Current) if Current.State == MemorySourceState::Active => {
                 // The same fact again: one source, one more provenance, and a
@@ -173,10 +388,16 @@ impl Store {
             }
         };
         AddProvenance(&mut Transaction, Space, &SourceId, &Provenance).await?;
+        PutState(&mut Transaction, Space, &SourceId, Entry, Kept).await?;
+        let State = States(&mut Transaction, Space, std::slice::from_ref(&SourceId))
+            .await?
+            .remove(&SourceId);
         Transaction.Commit().await.map_err(Database)?;
         Ok(MemoryEntryResult {
             Entry: Written,
             Replaced,
+            State,
+            Similar: None,
         })
     }
 

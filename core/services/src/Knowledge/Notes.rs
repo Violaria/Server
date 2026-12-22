@@ -1255,30 +1255,37 @@ impl NoteFolders for Notes {
             Found = Found => Found?.map_err(Unreadable),
         }
     }
+    async fn Document(
+        &self,
+        Resolved: &ResolvedCapability,
+        Path: &str,
+        Limit: u64,
+    ) -> Result<String> {
+        let (Root, Relative, _) = self.FileOf(Resolved, Path)?;
+        Blocking(move || -> Result<String> {
+            let File = Root.join(&Relative);
+            let Metadata = std::fs::symlink_metadata(&File).map_err(|_| Outside())?;
+            if !Metadata.is_file() {
+                return Err(Outside());
+            }
+            if Metadata.len() > Limit {
+                return Err(
+                    Fault::New("Knowledge.FileLimit", "The file exceeds its limit")
+                        .Param("Limit", Limit),
+                );
+            }
+            ReadNote(&File).map_err(Unreadable)
+        })
+        .await?
+    }
     async fn Read(
         &self,
         Resolved: &ResolvedCapability,
         Path: &str,
         (Start, End): (Option<u64>, Option<u64>),
     ) -> Result<Value> {
-        let Selection = NoteSelection::Parse(&Resolved.Binding.Parameters)?;
-        let Instance = &Resolved.Instance;
-        let Kind = Kind::Of(&Instance.Driver).ok_or_else(|| {
-            Fault::New("Knowledge.ReadUnsupported", "This base cannot read files")
-        })?;
-        let Root = self.Root(Instance)?;
-        let Outside = || {
-            Fault::New(
-                "Knowledge.PathOutside",
-                "The path is not a file of this base",
-            )
-        };
-        let Relative = Named(&Root, Path)
-            .filter(|Relative| {
-                Selection.Holds(Relative) && (Kind == Kind::Repos || IsNote(Relative))
-            })
-            .ok_or_else(Outside)?;
-        let Endpoint = Instance.Endpoint.clone();
+        let (Root, Relative, Kind) = self.FileOf(Resolved, Path)?;
+        let Endpoint = Resolved.Instance.Endpoint.clone();
         Blocking(move || -> Result<Value> {
             let File = Root.join(&Relative);
             let Metadata = std::fs::symlink_metadata(&File).map_err(|_| Outside())?;
@@ -1312,7 +1319,34 @@ impl NoteFolders for Notes {
     }
 }
 
+fn Outside() -> Fault {
+    Fault::New(
+        "Knowledge.PathOutside",
+        "The path is not a file of this base",
+    )
+}
+
 impl Notes {
+    /// The copy's root, the file's path relative to it and the kind of base,
+    /// when `Path` names a file the base holds.
+    fn FileOf(&self, Resolved: &ResolvedCapability, Path: &str) -> Result<(PathBuf, String, Kind)> {
+        let Selection = NoteSelection::Parse(&Resolved.Binding.Parameters)?;
+        let Instance = &Resolved.Instance;
+        let Kind = Kind::Of(&Instance.Driver).ok_or_else(|| {
+            Fault::New("Knowledge.ReadUnsupported", "This base cannot read files")
+        })?;
+        let Root = self.Root(Instance)?;
+        let Relative = Named(&Root, Path)
+            .filter(|Relative| {
+                Selection.Holds(Relative) && (Kind == Kind::Repos || IsNote(Relative))
+            })
+            .ok_or_else(Outside)?;
+        Ok((Root, Relative, Kind))
+    }
+    /// Whether bases of `Driver` can read their files.
+    pub(crate) fn ReadsFiles(Driver: &str) -> bool {
+        Kind::Of(Driver).is_some()
+    }
     /// The state of the indexes of an instance's bases.
     fn Indexes(&self, Instance: &BackendInstance, Failure: Option<String>) -> Vec<Value> {
         let Bases = self.Bases.read().expect("never poisoned");

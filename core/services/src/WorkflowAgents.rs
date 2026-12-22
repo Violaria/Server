@@ -985,11 +985,12 @@ mod MemoryScopeTests {
         Snapshot.Prompts.insert(
             "SourceMemory".into(),
             PromptSnapshot {
-                Reference: ArmillaryProtocol::PromptVersionRef {
+                Reference: Some(ArmillaryProtocol::PromptVersionRef {
                     Language: None,
                     Id: "private".into(),
                     Revision: 1,
-                },
+                }),
+                Parts: None,
                 Content: Content.into(),
                 Sha256: ArmillaryServerPorts::Digest(Content.as_bytes()),
                 Variables: BTreeMap::new(),

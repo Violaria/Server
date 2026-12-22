@@ -231,6 +231,7 @@ impl ServerCore {
         let Service = self.clone();
         crate::Supervision::Supervise(&self.Tasks, Work, move |Exit| async move {
             Service.SettleRun(&SessionId, &RunId, Exit).await;
+            Service.ScheduleReflection(SessionId.clone(), RunId.clone());
             Service.ScheduleIdleCompaction(SessionId, RunId);
         });
     }

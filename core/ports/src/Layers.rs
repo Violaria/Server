@@ -72,11 +72,12 @@ pub fn Instruction(Level: &str, Id: &str, Revision: u64, Content: String) -> Set
     SettingsInstruction {
         Level: Level.into(),
         Prompt: PromptSnapshot {
-            Reference: PromptVersionRef {
+            Reference: Some(PromptVersionRef {
                 Id: Id.into(),
                 Revision,
                 Language: None,
-            },
+            }),
+            Parts: None,
             Sha256: Digest(Content.as_bytes()),
             Content,
             Variables: BTreeMap::new(),
@@ -104,6 +105,25 @@ pub fn RecordSession(Sources: &mut SettingsSnapshot, Id: &str, Settings: &Sessio
     }
 }
 
+/// The instruction files a workspace supplies when no level chooses them.
+pub const DefaultProjectFiles: [&str; 3] = ["AGENTS.md", "ARMILLARY.md", "ARMILLARY.local.md"];
+
+/// A level's project file setting: `None` turns them off. The default reads
+/// the default names in the workspace and its ancestors, as command-line
+/// agents read theirs.
+pub fn ProjectSetting(Value: &Value) -> Result<Option<ProjectFileRequest>> {
+    match Value {
+        Value::Bool(false) => Ok(None),
+        Value::Bool(true) => Ok(Some(ProjectFileRequest {
+            Names: DefaultProjectFiles.map(String::from).to_vec(),
+            Ancestors: Some(true),
+        })),
+        Other => serde_json::from_value(Other.clone())
+            .map(Some)
+            .map_err(|Error| Fault::New("Config.Invalid", Error.to_string())),
+    }
+}
+
 impl Layers {
     /// Reapply restrictions after folder adaptation adds device-specific tools.
     pub fn Restrict(&self, Snapshot: &mut SessionSnapshot) {
@@ -128,6 +148,29 @@ impl Layers {
         }
     }
 
+    /// The project files the latest level that sets them asks for: Global,
+    /// User, then the Workspace. `None` turns them off.
+    pub fn ProjectRequest(&self) -> Result<Option<ProjectFileRequest>> {
+        let mut Request = ProjectSetting(&Value::Bool(true))?;
+        for Setting in [
+            self.Global
+                .as_ref()
+                .and_then(|Layer| Layer.ProjectFiles.as_ref()),
+            self.User
+                .as_ref()
+                .and_then(|Layer| Layer.ProjectFiles.as_ref()),
+            self.Workspace
+                .as_ref()
+                .and_then(|Layer| Layer.ProjectFiles.as_ref()),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            Request = ProjectSetting(Setting)?;
+        }
+        Ok(Request)
+    }
+
     pub fn Merge(
         &self,
         Recipe: &mut AgentRecipe,
@@ -138,6 +181,10 @@ impl Layers {
         let mut Levels = Vec::new();
         let mut Instructions = Vec::new();
         let Original = Prompts.get("System").cloned();
+        Recipe.ProjectFiles = Some(match self.ProjectRequest()? {
+            Some(Request) => json!(Request),
+            None => Value::Bool(false),
+        });
         for (Level, Id, Layer) in [
             ("Global", "Global", self.Global.as_ref()),
             ("User", self.Owner.as_str(), self.User.as_ref()),
@@ -224,7 +271,7 @@ impl Layers {
                         if Part.Level == "Workspace" && self.Project.Instructions.contains(Part) {
                             format!(
                                 "Workspace project instructions ({})",
-                                Part.Prompt.Reference.Id
+                                Part.Prompt.Reference.as_ref().map_or("", |R| R.Id.as_str())
                             )
                         } else {
                             format!("{} instructions", Part.Level)
@@ -276,7 +323,14 @@ impl Project {
                     .Instructions
                     .iter()
                     .rev()
-                    .find(|Part| Part.Level == "Workspace" && Part.Prompt.Reference.Id == File.Path)
+                    .find(|Part| {
+                        Part.Level == "Workspace"
+                            && Part
+                                .Prompt
+                                .Reference
+                                .as_ref()
+                                .is_some_and(|R| R.Id == File.Path)
+                    })
                     .ok_or_else(Missing)?;
                 if File.Sha256.as_ref() != Some(&Digest(Part.Prompt.Content.as_bytes())) {
                     return Err(Missing());

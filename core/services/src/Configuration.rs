@@ -1,6 +1,7 @@
 //! Publication validates configuration data without inference or resource allocation.
 use crate::*;
 pub(crate) mod CompactionPreferences;
+mod Documents;
 mod Freeze;
 pub(crate) use Freeze::SessionChoice;
 mod Index;
@@ -18,6 +19,7 @@ pub(super) struct Sources {
     pub Research: Arc<Research::Research>,
     pub Hooks: Arc<Hooks::Hooks>,
     pub Workflows: Arc<Workflows::Workflows>,
+    pub Notes: Arc<Knowledge::Notes::Notes>,
 }
 
 pub struct ConfigurationService {
@@ -31,6 +33,7 @@ pub struct ConfigurationService {
     Research: Arc<Research::Research>,
     Hooks: Arc<Hooks::Hooks>,
     Workflows: Arc<Workflows::Workflows>,
+    Notes: Arc<Knowledge::Notes::Notes>,
     StageGate: Mutex<()>,
     CompactionGate: Mutex<()>,
 }
@@ -49,6 +52,7 @@ impl ConfigurationService {
             Research,
             Hooks,
             Workflows,
+            Notes,
         } = Sources;
         Self {
             Store,
@@ -61,6 +65,7 @@ impl ConfigurationService {
             Research,
             Hooks,
             Workflows,
+            Notes,
             StageGate: Mutex::new(()),
             CompactionGate: Mutex::new(()),
         }
@@ -169,6 +174,23 @@ impl ConfigurationService {
         if let Some(Binding) = &Recipe.Research {
             let mut Resolved = self.Store.ResolveResearch(Binding).await?;
             self.Research.PinBinding(Binding, &mut Resolved)?;
+        }
+        if let Some(Avatar) = Recipe
+            .Display
+            .as_ref()
+            .and_then(|Display| Display.Avatar.as_ref())
+        {
+            Documents::CheckAvatar(Avatar)?;
+        }
+        if Recipe.ProjectFiles.is_some() {
+            return Err(Fault::New(
+                "Config.Invalid",
+                "Project files are chosen by the Global, User and Workspace settings",
+            )
+            .Param("Field", "ProjectFiles"));
+        }
+        for (Purpose, Binding) in &Recipe.Prompts {
+            self.CheckComposition(Purpose, Binding).await?;
         }
         self.ValidateModelSelection(&Recipe).await
     }

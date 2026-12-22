@@ -216,6 +216,8 @@ pub const Browser: &str = "WebBrowser";
 pub const Editor: &str = "EditorDiagnostics";
 pub const Notice: &str = "PushNotification";
 pub const Process: &str = "Process";
+/// Every tool that only a device has.
+pub const DeviceOnly: [&str; 5] = [Notebook, Browser, Editor, Notice, Process];
 
 /// The desk of the operator: the notebooks, the browser, the editor and the
 /// notifications of a device.

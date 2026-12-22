@@ -121,8 +121,104 @@ fn Interpolate(
 
 /// Whether `Reference`, a prompt reference of a configuration, names the
 /// rendered prompt `Prompt`: the same prompt in the same language.
-pub fn Names(Reference: &PromptRef, Prompt: &PromptVersionRef) -> bool {
-    Reference.Id == Prompt.Id && Reference.Language == Prompt.Language
+pub fn Names(Reference: &PromptRef, Prompt: Option<&PromptVersionRef>) -> bool {
+    Prompt.is_some_and(|Prompt| Reference.Id == Prompt.Id && Reference.Language == Prompt.Language)
+}
+
+/// Whether the rendered `Prompt` comes from `Binding`: the same prompt in the
+/// same language, or the same parts in the same order, and its digest holds.
+pub fn Matches(Binding: &PromptBinding, Prompt: &PromptSnapshot) -> bool {
+    let Sources = match (&Binding.Mode, &Binding.Reference, &Binding.Parts) {
+        (PromptMode::Reference, Some(Reference), None) => {
+            Prompt.Parts.is_none() && Names(Reference, Prompt.Reference.as_ref())
+        }
+        (PromptMode::Compose, None, Some(Parts)) => Prompt.Parts.as_ref().is_some_and(|Frozen| {
+            Frozen.len() == Parts.len()
+                && Parts.iter().zip(Frozen).all(|(Part, Frozen)| {
+                    match (
+                        &Part.Prompt,
+                        &Part.Document,
+                        &Frozen.Prompt,
+                        &Frozen.Document,
+                    ) {
+                        (Some(Reference), None, Some(Rendered), None) => {
+                            Names(Reference, Some(Rendered))
+                        }
+                        (None, Some(Document), None, Some(Read)) => {
+                            Document.Base.Id == Read.Base.Id && Document.Path == Read.Path
+                        }
+                        _ => false,
+                    }
+                })
+        }),
+        _ => false,
+    };
+    Sources && Prompt.Sha256 == Digest(Prompt.Content.as_bytes())
+}
+
+/// A document of a composed prompt, at most this many bytes.
+pub const DocumentBytes: usize = 131_072;
+/// A composed prompt, at most this many bytes.
+pub const ComposedBytes: usize = 524_288;
+
+/// Where composed prompts read their documents.
+#[async_trait]
+pub trait PromptDocuments: Send + Sync {
+    /// The text of `Path` in the knowledge base `Base`, with the base's exact revision.
+    async fn Read(&self, Base: &ConfigRef, Path: &str) -> Result<(VersionRef, String)>;
+    /// The prompt composed for `Purpose` when the Session was frozen; it stands
+    /// in for reading the documents again.
+    fn Frozen(&self, _Purpose: &str) -> Option<&PromptSnapshot> {
+        None
+    }
+}
+
+/// Documents for resolutions that have none to read.
+pub struct NoDocuments;
+#[async_trait]
+impl PromptDocuments for NoDocuments {
+    async fn Read(&self, Base: &ConfigRef, Path: &str) -> Result<(VersionRef, String)> {
+        Err(DocumentFault(
+            &Base.Id,
+            Path,
+            "Documents cannot be read here",
+        ))
+    }
+}
+
+pub fn DocumentFault(Base: &str, Path: &str, Message: &str) -> Fault {
+    Fault::New("Prompt.Document", Message)
+        .Param("Base", Base)
+        .Param("Path", Path)
+}
+
+/// Checks a document path: relative, separated by `/`, without `.` or `..` segments.
+pub fn DocumentPath(Base: &str, Path: &str) -> Result<()> {
+    if Path.starts_with('/')
+        || Path.contains('\\')
+        || Path
+            .split('/')
+            .any(|Segment| matches!(Segment, "" | "." | ".."))
+    {
+        return Err(DocumentFault(
+            Base,
+            Path,
+            "A document path is relative and names a file",
+        ));
+    }
+    Ok(())
+}
+
+/// Joins the parts of a composed prompt: texts in order, one blank line apart.
+pub fn Join(Texts: &[String]) -> Result<String> {
+    let Content = Texts.join("\n\n");
+    if Content.len() > ComposedBytes {
+        return Err(
+            Fault::New("Prompt.Document", "The composed prompt exceeds its limit")
+                .Param("Limit", ComposedBytes),
+        );
+    }
+    Ok(Content)
 }
 
 pub fn Render(
@@ -133,11 +229,12 @@ pub fn Render(
     let (Language, Body) = Select(Prompt, Language)?;
     let (Content, Variables) = Interpolate(&Prompt.Variables, Body, Some(Values))?;
     Ok(PromptSnapshot {
-        Reference: PromptVersionRef {
+        Reference: Some(PromptVersionRef {
             Id: Prompt.Id.clone(),
             Revision: Prompt.Revision,
             Language,
-        },
+        }),
+        Parts: None,
         Sha256: Digest(Content.as_bytes()),
         Content,
         Variables,

@@ -45,6 +45,13 @@ pub trait NoteFolders: Send + Sync {
         Path: &str,
         Lines: (Option<u64>, Option<u64>),
     ) -> Result<Value>;
+    /// The whole text of a file of a base, at most `Limit` bytes.
+    async fn Document(
+        &self,
+        Resolved: &ResolvedCapability,
+        Path: &str,
+        Limit: u64,
+    ) -> Result<String>;
 }
 /// Where the notes of a driver come from.
 #[async_trait::async_trait]

@@ -95,7 +95,6 @@ impl Store {
         if Schema == "SettingsLayer" {
             let Layer: SettingsLayer = serde_json::from_value(Body.clone()).map_err(Database)?;
             if (Kind == "GlobalSettings" && Layer.Id != "Global")
-                || (Kind != "WorkspaceSettings" && Layer.ProjectFiles.is_some())
                 || (Kind == "UserSettings" && Layer.Permissions.is_some())
             {
                 return Err(Fault::New(
@@ -324,18 +323,125 @@ impl Store {
         ArmillaryServerPorts::Prompts::Render(&Prompt, Reference.Language.as_deref(), Values)
             .map_err(|E| E.Param("Purpose", Purpose))
     }
+    /// Renders a prompt binding: nothing for `None`, the referenced prompt, or
+    /// the composed parts with their documents read from `Documents`.
+    pub(super) async fn ResolveBinding(
+        &self,
+        Binding: &PromptBinding,
+        Values: &BTreeMap<String, String>,
+        Purpose: &str,
+        Documents: &dyn ArmillaryServerPorts::Prompts::PromptDocuments,
+    ) -> Result<Option<PromptSnapshot>> {
+        let Required = || Fault::New("Prompt.Required", "Prompt reference is missing");
+        match Binding.Mode {
+            PromptMode::None => Ok(None),
+            PromptMode::Reference => {
+                let Reference = Binding.Reference.as_ref().ok_or_else(Required)?;
+                Ok(Some(self.ResolvePrompt(Reference, Values, Purpose).await?))
+            }
+            PromptMode::Compose => {
+                let Parts = Binding.Parts.as_ref().ok_or_else(Required)?;
+                let mut Texts = Vec::new();
+                let mut Frozen = Vec::new();
+                let mut Variables = BTreeMap::new();
+                for Part in Parts {
+                    match (&Part.Prompt, &Part.Document) {
+                        (Some(Reference), None) => {
+                            let Rendered = self.ResolvePrompt(Reference, Values, Purpose).await?;
+                            Variables.extend(Rendered.Variables);
+                            Texts.push(Rendered.Content);
+                            Frozen.push(PromptPartSnapshot {
+                                Prompt: Rendered.Reference,
+                                Document: None,
+                            });
+                        }
+                        (None, Some(Document)) => {
+                            ArmillaryServerPorts::Prompts::DocumentPath(
+                                &Document.Base.Id,
+                                &Document.Path,
+                            )?;
+                            let Base = self.Exact("CapabilityBindings", &Document.Base).await?;
+                            Texts.push(String::new());
+                            Frozen.push(PromptPartSnapshot {
+                                Prompt: None,
+                                Document: Some(PromptDocumentSnapshot {
+                                    Base,
+                                    Path: Document.Path.clone(),
+                                    Sha256: String::new(),
+                                }),
+                            });
+                        }
+                        _ => return Err(Required()),
+                    }
+                }
+                // A frozen Session keeps the documents it read, when its parts
+                // still come from the same sources.
+                if let Some(Prompt) = Documents.Frozen(Purpose) {
+                    let Same = Prompt.Parts.as_ref().is_some_and(|Parts| {
+                        Parts.len() == Frozen.len()
+                            && Parts.iter().zip(&Frozen).all(|(Kept, Now)| {
+                                Kept.Prompt == Now.Prompt
+                                    && Kept.Document.as_ref().map(|D| (&D.Base, &D.Path))
+                                        == Now.Document.as_ref().map(|D| (&D.Base, &D.Path))
+                            })
+                    });
+                    if !Same {
+                        return Err(Fault::New(
+                            "Snapshot.Mismatch",
+                            "Pinned prompt parts have changed",
+                        )
+                        .Param("Purpose", Purpose));
+                    }
+                    return Ok(Some(Prompt.clone()));
+                }
+                for (Part, Text) in Frozen.iter_mut().zip(Texts.iter_mut()) {
+                    if let Some(Document) = &mut Part.Document {
+                        let Base = ConfigRef {
+                            Id: Document.Base.Id.clone(),
+                        };
+                        let (_, Content) = Documents.Read(&Base, &Document.Path).await?;
+                        if Content.len() > ArmillaryServerPorts::Prompts::DocumentBytes {
+                            return Err(ArmillaryServerPorts::Prompts::DocumentFault(
+                                &Base.Id,
+                                &Document.Path,
+                                "The document exceeds its limit",
+                            )
+                            .Param("Limit", ArmillaryServerPorts::Prompts::DocumentBytes));
+                        }
+                        Document.Sha256 = Digest(Content.as_bytes());
+                        *Text = Content;
+                    }
+                }
+                let Content = ArmillaryServerPorts::Prompts::Join(&Texts)?;
+                Ok(Some(PromptSnapshot {
+                    Reference: None,
+                    Parts: Some(Frozen),
+                    Sha256: Digest(Content.as_bytes()),
+                    Content,
+                    Variables,
+                }))
+            }
+        }
+    }
     pub async fn Resolve(
         &self,
         Reference: &VersionRef,
         Values: &BTreeMap<String, String>,
     ) -> Result<SessionSnapshot> {
-        self.ResolveWithLayers(Reference, Values, None).await
+        self.ResolveWithLayers(
+            Reference,
+            Values,
+            None,
+            &ArmillaryServerPorts::Prompts::NoDocuments,
+        )
+        .await
     }
     pub async fn ResolveWithLayers(
         &self,
         Reference: &VersionRef,
         Values: &BTreeMap<String, String>,
         Layers: Option<&ArmillaryServerPorts::Layers::Layers>,
+        Documents: &dyn ArmillaryServerPorts::Prompts::PromptDocuments,
     ) -> Result<SessionSnapshot> {
         let Body = self
             .StoredConfig("Recipes", &Reference.Id, Reference.Revision)
@@ -356,15 +462,11 @@ impl Store {
         }
         let mut Prompts = BTreeMap::new();
         for (Purpose, Binding) in &Recipe.Prompts {
-            if Binding.Mode == PromptMode::Reference {
-                let Reference = Binding
-                    .Reference
-                    .as_ref()
-                    .ok_or_else(|| Fault::New("Prompt.Required", "Prompt reference is missing"))?;
-                Prompts.insert(
-                    Purpose.clone(),
-                    self.ResolvePrompt(Reference, Values, Purpose).await?,
-                );
+            if let Some(Prompt) = self
+                .ResolveBinding(Binding, Values, Purpose, Documents)
+                .await?
+            {
+                Prompts.insert(Purpose.clone(), Prompt);
             }
         }
         let Settings = Layers
@@ -440,7 +542,9 @@ impl Store {
                 );
             }
         }
-        let AgentDefinitions = self.ResolveAgentDefinitions(&mut Recipe, Values).await?;
+        let AgentDefinitions = self
+            .ResolveAgentDefinitions(&mut Recipe, Values, Documents)
+            .await?;
         let Research = match &Recipe.Research {
             Some(Binding) => Some(self.ResolveResearch(Binding).await?),
             None => None,
@@ -503,6 +607,7 @@ impl Store {
         &self,
         Recipe: &mut AgentRecipe,
         Values: &BTreeMap<String, String>,
+        Documents: &dyn ArmillaryServerPorts::Prompts::PromptDocuments,
     ) -> Result<BTreeMap<String, ResolvedAgentDefinition>> {
         let mut AgentDefinitions = BTreeMap::new();
         if let Some(Bindings) = Recipe.Agents.as_ref().map(|Policy| Policy.Bindings.clone()) {
@@ -516,14 +621,15 @@ impl Store {
                         self.TypedConfig("Instances", &Binding.Instance).await?,
                         None,
                     );
-                let Prompt = if Definition.Prompt.Mode == PromptMode::Reference {
-                    let Reference = Definition.Prompt.Reference.as_ref().ok_or_else(|| {
-                        Fault::New("Agent.Binding", "Agent prompt reference is missing")
-                    })?;
-                    Some(self.ResolvePrompt(Reference, Values, "Agent").await?)
-                } else {
-                    None
-                };
+                let Prompt = self
+                    .ResolveBinding(
+                        &Definition.Prompt,
+                        Values,
+                        &format!("Agent:{Alias}"),
+                        Documents,
+                    )
+                    .await
+                    .map_err(|Error| Error.Param("Agent", Alias.clone()))?;
                 let mut RoleArchives = BTreeMap::new();
                 if let Some(Policy) = &Definition.SourceMemory {
                     for (Alias, Binding) in &Policy.Bindings {
@@ -538,19 +644,16 @@ impl Store {
                     }
                 }
                 let SourceMemoryPrompt = match &Definition.SourceMemoryPrompt {
-                    Some(Binding) if Binding.Mode == PromptMode::Reference => {
-                        let Reference = Binding.Reference.as_ref().ok_or_else(|| {
-                            Fault::New(
-                                "Memory.RolePrompt",
-                                "Role memory prompt reference is missing",
-                            )
-                        })?;
-                        Some(
-                            self.ResolvePrompt(Reference, Values, "SourceMemoryPrompt")
-                                .await?,
+                    Some(Binding) => {
+                        self.ResolveBinding(
+                            Binding,
+                            Values,
+                            &format!("SourceMemoryPrompt:{Alias}"),
+                            Documents,
                         )
+                        .await?
                     }
-                    _ => None,
+                    None => None,
                 };
                 let RoleArchives = Definition.SourceMemory.as_ref().map(|_| RoleArchives);
                 AgentDefinitions.insert(

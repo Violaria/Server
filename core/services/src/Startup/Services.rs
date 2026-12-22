@@ -39,6 +39,7 @@ pub(super) fn Compose(
         Research,
         Hooks,
         Workflows,
+        ..
     } = Sources;
     let Runtime = Runtime {
         Model: Inference.clone(),

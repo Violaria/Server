@@ -7,13 +7,29 @@ use ArmillaryServerPorts::{
 };
 use async_trait::async_trait;
 
-const ToolNames: &[&str] = &["MemoryWrite", "MemoryForget", "MemorySearch"];
+const ToolNames: &[&str] = &[
+    "MemoryWrite",
+    "MemoryForget",
+    "MemoryVerify",
+    "MemorySearch",
+];
 /// Whether `name` is one of the memory tools.
 pub(crate) fn Owns(Name: &str) -> bool {
     ToolNames.contains(&Name)
 }
 /// Entries a MemorySearch call returns when it states no limit.
 const DefaultSearchLimit: u64 = 5;
+/// Entries a MemoryWrite result lists as closest to the written text.
+const SimilarLimit: u64 = 3;
+/// The search query for entries like `Text`: its first 256 bytes, cut at a
+/// character boundary.
+fn Query(Text: &str) -> String {
+    let mut End = Text.len().min(256);
+    while !Text.is_char_boundary(End) {
+        End -= 1;
+    }
+    Text[..End].to_owned()
+}
 /// Decodes the arguments of a memory tool call into their protocol input.
 fn TypedInput<T: serde::de::DeserializeOwned>(Arguments: &Value) -> Result<T> {
     serde_json::from_value(Arguments.clone())
@@ -126,6 +142,11 @@ impl MemoryTools {
                     ArmillaryProtocol::ToolApprovalKind::Effect,
                     ArmillaryProtocol::ToolScope::Main,
                 ),
+                "MemoryVerify" => ArmillaryServerPorts::ToolAttributePolicy::Declared(
+                    "Memory.Verify",
+                    ArmillaryProtocol::ToolApprovalKind::Effect,
+                    ArmillaryProtocol::ToolScope::Main,
+                ),
                 _ => ArmillaryServerPorts::ToolAttributePolicy::Declared(
                     "Memory.Search",
                     ArmillaryProtocol::ToolApprovalKind::Never,
@@ -149,6 +170,18 @@ impl MemoryTools {
         Ok(Spec)
     }
     async fn Search(&self, Context: &SessionContext, Input: MemorySearchInput) -> Result<Value> {
+        Ok(json!(MemoryEntrySearchResult {
+            Matches: self.Matches(Context, &Input, None).await?
+        }))
+    }
+    /// The entries of the archive `Input` names that best match its query,
+    /// with their state, leaving out `Except`.
+    async fn Matches(
+        &self,
+        Context: &SessionContext,
+        Input: &MemorySearchInput,
+        Except: Option<&str>,
+    ) -> Result<Vec<MemoryEntryMatch>> {
         let Host = self.MemoryService()?;
         let (Binding, Archive) = Archive(&Context.Snapshot, &Input.Memory)?;
         let Plan = Binding
@@ -190,7 +223,10 @@ impl MemoryTools {
         let mut Matches = vec![];
         for Matched in Receipt.Matches {
             let Source = Matched.Citation.Source;
-            if !Memory::IsEntry(&Source.SourceId) || !Seen.insert(Source.SourceId.clone()) {
+            if !Memory::IsEntry(&Source.SourceId)
+                || Except == Some(Source.SourceId.as_str())
+                || !Seen.insert(Source.SourceId.clone())
+            {
                 continue;
             }
             let Some(Document) = Host
@@ -206,12 +242,21 @@ impl MemoryTools {
                 Content: Document.Content,
                 SessionId: Document.Version.Provenance.SessionId,
                 Kind: Document.Version.Provenance.Kind,
+                State: None,
             });
             if Matches.len() == Limit {
                 break;
             }
         }
-        Ok(json!(MemoryEntrySearchResult { Matches }))
+        let Ids: Vec<String> = Matches
+            .iter()
+            .map(|Matched| Matched.Entry.clone())
+            .collect();
+        let mut States = Host.Store.MemoryEntryStates(Archive, &Ids).await?;
+        for Matched in &mut Matches {
+            Matched.State = States.remove(&Matched.Entry);
+        }
+        Ok(Matches)
     }
 }
 #[async_trait]
@@ -295,27 +340,73 @@ impl ToolHost for MemoryTools {
         let Content = match Call.Name.as_str() {
             "MemoryWrite" => {
                 let Input: MemoryWriteInput = TypedInput(&Call.Arguments)?;
-                let (_, Archive) = Archive(&Context.Snapshot, &Input.Memory)?;
-                json!(
-                    self.MemoryService()?
-                        .Store
-                        .WriteMemoryEntry(
-                            Archive,
-                            &Context.WorkspaceId,
-                            &OperationId,
-                            &MemoryEntryWrite {
-                                Content: Input.Content,
-                                Replaces: Input.Replaces,
+                let (Binding, Archive) = Archive(&Context.Snapshot, &Input.Memory)?;
+                let mut Written = self
+                    .MemoryService()?
+                    .Store
+                    .WriteMemoryEntry(
+                        Archive,
+                        &Context.WorkspaceId,
+                        &OperationId,
+                        &MemoryEntryWrite {
+                            Content: Input.Content.clone(),
+                            Replaces: Input.Replaces,
+                            Kind: Input.Kind,
+                            Tools: Input.Tools,
+                        },
+                        Some(ArmillaryStore::EntryOrigin {
+                            SessionId: &Context.SessionId,
+                            RunId: &Context.RunId,
+                            CallId: &Call.Id,
+                            Agent: Some(&Context.Snapshot.Recipe.Id),
+                        }),
+                    )
+                    .await?;
+                if Binding.Recall.is_some() {
+                    // The entry is written; a search that fails lists no
+                    // similar entries rather than failing the write.
+                    let Similar = match self
+                        .Matches(
+                            Context,
+                            &MemorySearchInput {
+                                Memory: Input.Memory,
+                                Query: Query(&Input.Content),
+                                Limit: Some(SimilarLimit),
                             },
-                            Some(ArmillaryStore::EntryOrigin {
-                                SessionId: &Context.SessionId,
-                                RunId: &Context.RunId,
-                                CallId: &Call.Id,
-                                Agent: Some(&Context.Snapshot.Recipe.Id),
-                            }),
+                            Some(&Written.Entry.SourceId),
                         )
-                        .await?
-                )
+                        .await
+                    {
+                        Ok(Similar) => Similar,
+                        Err(_) => vec![],
+                    };
+                    Written.Similar = (!Similar.is_empty()).then_some(Similar);
+                }
+                json!(Written)
+            }
+            "MemoryVerify" => {
+                let Input: MemoryVerifyInput = TypedInput(&Call.Arguments)?;
+                let (_, Archive) = Archive(&Context.Snapshot, &Input.Memory)?;
+                let State = self
+                    .MemoryService()?
+                    .Store
+                    .VerifyMemoryEntry(
+                        Archive,
+                        &Context.WorkspaceId,
+                        &OperationId,
+                        &Input.Entry,
+                        Input.Held,
+                        Input.Note.as_deref(),
+                        Some(ArmillaryStore::VerifyOrigin {
+                            SessionId: &Context.SessionId,
+                            RunId: &Context.RunId,
+                        }),
+                    )
+                    .await?;
+                json!(MemoryEntryVerifyResult {
+                    Entry: Input.Entry,
+                    State
+                })
             }
             "MemoryForget" => {
                 let Input: MemoryForgetInput = TypedInput(&Call.Arguments)?;

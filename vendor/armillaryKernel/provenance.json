@@ -1,7 +1,7 @@
 {
   "repository": "Armillary Kernel",
-  "revision": "a6337485fa5f85dc8329d079b6bec1432205585c",
-  "protocolRevision": "d8ecc6a28e10a5acfa32fad007c570b26b4a0dc6",
+  "revision": "dc1e0d441d04523662d93a0f4f70ee5a9a49f080",
+  "protocolRevision": "0c50bf21e45aac0d48f691df50ce2081cbc91cab",
   "protocolVersion": "3.0",
   "adaptation": "Cargo workspace Protocol path uses the consumer artifact; source provenance renamed.",
   "sourceFiles": {
@@ -16,6 +16,7 @@
     "src/JobResources.rs": "3b8e610bad26caf9d7ce602448bf6b4c8238e619165a148f8192fcc96a1b88ee",
     "src/Limits.rs": "b4386645758f9b304be1c02c475120719c70f8464b7ff1d2d08b7da30cae0e46",
     "src/Patch.rs": "83409c24d476ffa8b33ac1fea712b003a6fa00a602941453727017239484233d",
+    "src/ProjectFiles.rs": "8ba13fb3782c878fee7bb6a37576652551f5b9f7b92636a787a10426a5451e19",
     "src/Resources.rs": "e90dc6262c0bc36e15f1b3a6aa76e82a869c37e8ff927bd3c663e925afe39b28",
     "src/Resources/Rates.rs": "4b4c94cc79b7fc3c5b855f82f23277b2104e50d6105049ad0848462c50226560",
     "src/Resources/Rates/Tests.rs": "a84b9305894df5064d4ca5d7ae3b162a2b1ca3a8560e7c6bef36a76d85a7ed88",
@@ -23,7 +24,7 @@
     "src/StableJson.rs": "e82b3b4be89099af2da0ffe9bc273c7292142c2d343871a931ea1f59fb224e7a",
     "src/ToolDispatch.rs": "e62deda90258238865c6c5a1649ff8c5e16c838a4294e16eee6aada6f166fb6a",
     "src/Workspace.rs": "660364cae935fe5f349779a468287f69eed46ac5a54ab3c5710a822bc29c8bd2",
-    "src/lib.rs": "a245e27c78da78979acda4d897eb3268a4dafbca116b05e1abf3ded33ce43229"
+    "src/lib.rs": "21cdc59b1e5bf8feea550d00df9aae5506ec037aae323922847e70eaf489261c"
   },
   "files": {
     "Cargo.lock": "59ba20f95acf5fb32fd728a337724376698964cfe45a4e13e8717f50b716b200",
@@ -37,6 +38,7 @@
     "src/JobResources.rs": "3b8e610bad26caf9d7ce602448bf6b4c8238e619165a148f8192fcc96a1b88ee",
     "src/Limits.rs": "b4386645758f9b304be1c02c475120719c70f8464b7ff1d2d08b7da30cae0e46",
     "src/Patch.rs": "83409c24d476ffa8b33ac1fea712b003a6fa00a602941453727017239484233d",
+    "src/ProjectFiles.rs": "8ba13fb3782c878fee7bb6a37576652551f5b9f7b92636a787a10426a5451e19",
     "src/Resources/Rates/Tests.rs": "a84b9305894df5064d4ca5d7ae3b162a2b1ca3a8560e7c6bef36a76d85a7ed88",
     "src/Resources/Rates.rs": "4b4c94cc79b7fc3c5b855f82f23277b2104e50d6105049ad0848462c50226560",
     "src/Resources.rs": "e90dc6262c0bc36e15f1b3a6aa76e82a869c37e8ff927bd3c663e925afe39b28",
@@ -44,6 +46,6 @@
     "src/StableJson.rs": "e82b3b4be89099af2da0ffe9bc273c7292142c2d343871a931ea1f59fb224e7a",
     "src/ToolDispatch.rs": "e62deda90258238865c6c5a1649ff8c5e16c838a4294e16eee6aada6f166fb6a",
     "src/Workspace.rs": "660364cae935fe5f349779a468287f69eed46ac5a54ab3c5710a822bc29c8bd2",
-    "src/lib.rs": "a245e27c78da78979acda4d897eb3268a4dafbca116b05e1abf3ded33ce43229"
+    "src/lib.rs": "21cdc59b1e5bf8feea550d00df9aae5506ec037aae323922847e70eaf489261c"
   }
 }

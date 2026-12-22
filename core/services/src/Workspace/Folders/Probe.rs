@@ -82,6 +82,7 @@ impl Devices {
         Path: String,
     ) -> Result<Check<'a>> {
         let Request = DeviceCall {
+            Project: None,
             Id: Id(),
             Kind: DeviceCallKind::Describe,
             Path: Some(Path),

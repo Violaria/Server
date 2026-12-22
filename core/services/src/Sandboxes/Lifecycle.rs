@@ -194,6 +194,7 @@ impl SandboxController {
         let Id = Id();
         let File = Request.File;
         let Call = DeviceCall {
+            Project: None,
             Id: Id.clone(),
             Kind: DeviceCallKind::SandboxExport,
             Path: Some(Folder.Path),

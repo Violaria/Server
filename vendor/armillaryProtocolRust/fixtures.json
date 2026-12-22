@@ -12589,5 +12589,36 @@
     "Value": {
       "Concurrency": 1
     }
+  },
+  {
+    "Name": "lesson write names its tools",
+    "Type": "MemoryWriteInput",
+    "Valid": true,
+    "Value": {
+      "Memory": "project",
+      "Content": "Run the migration before the deploy step.",
+      "Kind": "Lesson",
+      "Tools": [
+        "Shell"
+      ]
+    }
+  },
+  {
+    "Name": "verify requires a verdict",
+    "Type": "MemoryVerifyInput",
+    "Valid": false,
+    "Value": {
+      "Memory": "project",
+      "Entry": "Entry:abc"
+    }
+  },
+  {
+    "Name": "reflection names at least one signal",
+    "Type": "MemoryReflectionPolicy",
+    "Valid": false,
+    "Value": {
+      "Recipe": "Aurora",
+      "Signals": []
+    }
   }
 ]

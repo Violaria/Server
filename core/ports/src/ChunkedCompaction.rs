@@ -207,7 +207,7 @@ pub fn ValidateEvidence(
     let Source = SerializedPrefix(Prefix, Chunked.MaxSourceBytes)?;
     if Evidence.SourceBytes != Source.len() as u64
         || Evidence.SourceDigest != Digest(Source.as_bytes())
-        || Checkpoint.Prompt != Prompt.Reference
+        || Prompt.Reference.as_ref() != Some(&Checkpoint.Prompt)
         || Checkpoint.PromptDigest != Prompt.Sha256
         || Evidence.Steps.is_empty()
         || Evidence.Steps.len() as u64 > Chunked.MaxCalls

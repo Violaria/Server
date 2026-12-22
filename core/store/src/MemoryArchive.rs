@@ -221,6 +221,7 @@ pub(super) async fn WriteTransaction(
         MediaType: Input.MediaType.clone(),
         Bytes: Input.Content.len() as u64,
         LaterProvenances: None,
+        Entry: None,
     };
     CommitVersion(
         Transaction,

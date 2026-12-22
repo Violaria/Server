@@ -21,6 +21,18 @@ pub(crate) fn OfferedRoutes(Recipe: &AgentRecipe) -> Vec<String> {
 
 fn Contract(Caller: &Caller, Name: &str, Recipe: &AgentRecipe) -> RecipeContract {
     RecipeContract {
+        Display: Recipe.Display.as_ref().map(|Display| RecipeDisplayView {
+            Description: Display.Description.clone(),
+            Color: Display.Color.clone(),
+            Avatar: Display.Avatar.as_ref().and_then(|Avatar| {
+                super::Documents::AvatarImage(Avatar)
+                    .ok()
+                    .map(|Bytes| RecipeAvatarView {
+                        MediaType: Avatar.MediaType.clone(),
+                        Sha256: ArmillaryServerPorts::Digest(&Bytes),
+                    })
+            }),
+        }),
         Recipe: VersionRef {
             Id: Name.to_owned(),
             Revision: Recipe.Revision,
@@ -41,9 +53,19 @@ fn Contract(Caller: &Caller, Name: &str, Recipe: &AgentRecipe) -> RecipeContract
 }
 
 impl ConfigurationService {
-    /// The newest revision of an Agent Recipe the caller may use; any other
-    /// reads as absent.
-    pub async fn Recipe(&self, Caller: &Caller, Id: &str) -> Result<RecipeContract> {
+    /// The bytes and media type of a Recipe's avatar.
+    pub async fn RecipeAvatar(&self, Caller: &Caller, Id: &str) -> Result<(String, Vec<u8>)> {
+        let Recipe = self.UsableRecipe(Caller, Id).await?.1;
+        let Avatar = Recipe
+            .Display
+            .and_then(|Display| Display.Avatar)
+            .ok_or_else(|| Fault::New("Recipe.NoAvatar", "This Agent Recipe has no avatar"))?;
+        Ok((
+            Avatar.MediaType.clone(),
+            super::Documents::AvatarImage(&Avatar)?,
+        ))
+    }
+    async fn UsableRecipe(&self, Caller: &Caller, Id: &str) -> Result<(String, AgentRecipe)> {
         let (Id, Name) = self.Store.RecipeNames(Id).await?;
         let Absent =
             || Fault::New("Recipe.NotFound", "Agent Recipe does not exist").Param("Recipe", Id);
@@ -60,6 +82,12 @@ impl ConfigurationService {
                 .await?,
         )
         .map_err(|Error| Fault::New("Config.Invalid", Error.to_string()))?;
+        Ok((Name, Recipe))
+    }
+    /// The newest revision of an Agent Recipe the caller may use; any other
+    /// reads as absent.
+    pub async fn Recipe(&self, Caller: &Caller, Id: &str) -> Result<RecipeContract> {
+        let (Name, Recipe) = self.UsableRecipe(Caller, Id).await?;
         Ok(Contract(Caller, &Name, &Recipe))
     }
     /// The newest revision of each Agent Recipe the caller may use, by ID,

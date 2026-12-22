@@ -115,7 +115,13 @@ impl Execution<'_> {
             ThroughMessageId: Through.clone(),
             SourceDigest: SourceDigest(&Source),
             Summary,
-            Prompt: Prepared.Prompt.Reference.clone(),
+            // Publication keeps compaction prompts to one referenced Prompt.
+            Prompt: Prepared.Prompt.Reference.clone().ok_or_else(|| {
+                Fault::New(
+                    "Compaction.Prompt",
+                    "A compaction prompt references one Prompt",
+                )
+            })?,
             PromptDigest: Prepared.Prompt.Sha256.clone(),
             Before,
             After,

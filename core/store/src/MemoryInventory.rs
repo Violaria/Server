@@ -51,6 +51,15 @@ impl Store {
                 );
             }
         }
+        let Ids: Vec<String> = Items
+            .iter()
+            .map(|Item| Item.Source.SourceId.clone())
+            .collect();
+        let mut States =
+            crate::MemoryEntries::States(&mut Transaction, &Archive.Identity, &Ids).await?;
+        for Item in &mut Items {
+            Item.Entry = States.remove(&Item.Source.SourceId);
+        }
         let NextAfterId = if More {
             Items.last().map(|Value| Value.Source.SourceId.clone())
         } else {

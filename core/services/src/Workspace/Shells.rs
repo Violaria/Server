@@ -77,6 +77,7 @@ async fn Operate(
     Operation: &DeviceShellOperation,
 ) -> Result<ArmillaryProtocol::DeviceReply> {
     let Call = DeviceCall {
+        Project: None,
         Id: ArmillaryServerPorts::Id(),
         Kind: DeviceCallKind::Shell,
         Path: None,

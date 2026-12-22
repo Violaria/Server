@@ -214,11 +214,12 @@ fn WithSelector() -> SessionContext {
                 Instance: Context.Snapshot.Instance.clone(),
             },
             Prompt: PromptSnapshot {
-                Reference: ArmillaryProtocol::PromptVersionRef {
+                Reference: Some(ArmillaryProtocol::PromptVersionRef {
                     Language: None,
                     Id: "judge".into(),
                     Revision: 1,
-                },
+                }),
+                Parts: None,
                 Content: Prompt.into(),
                 Sha256: ArmillaryServerPorts::Digest(Prompt.as_bytes()),
                 Variables: Default::default(),
@@ -236,7 +237,14 @@ fn SelectorContextUsesOnlyFrozenPromptAndModelWithoutToolsOrRunOverrides() {
     let Selected = Selectors::Context(&Context).unwrap();
     assert_eq!(Selected.Snapshot.Binding.Id, "selector");
     assert_eq!(Selected.Snapshot.Prompts.len(), 1);
-    assert_eq!(Selected.Snapshot.Prompts["System"].Reference.Id, "judge");
+    assert_eq!(
+        Selected.Snapshot.Prompts["System"]
+            .Reference
+            .as_ref()
+            .unwrap()
+            .Id,
+        "judge"
+    );
     assert!(Selected.Snapshot.ToolDefinitions.is_empty());
     assert!(Selected.Snapshot.Recipe.Permissions.AllowedTools.is_empty());
     assert!(Selected.Snapshot.ModelSelectors.is_none());

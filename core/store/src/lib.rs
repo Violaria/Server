@@ -131,9 +131,11 @@ mod MemoryFederation;
 mod MemoryGeneration;
 mod MemoryIndexMaintenance;
 mod MemoryInventory;
+mod RunOutcomes;
+pub use RunOutcomes::{CallOutcome, RunOutcome};
 mod MemoryQuery;
 mod MessageText;
-pub use MemoryEntries::EntryOrigin;
+pub use MemoryEntries::{EntryOrigin, VerifyOrigin};
 mod PrivateMemory;
 mod SourceContext;
 pub use MemoryCapture::CaptureLease;
@@ -337,6 +339,10 @@ const Migrations: &[(i64, SchemaStep)] = &[
     (
         63,
         SchemaStep::Script(include_str!("../schema/63-FolderUnmount.sql")),
+    ),
+    (
+        64,
+        SchemaStep::Script(include_str!("../schema/64-MemoryEntryStates.sql")),
     ),
 ];
 /// The oldest schema a backup may hold.

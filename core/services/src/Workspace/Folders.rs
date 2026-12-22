@@ -6,8 +6,8 @@ use ArmillaryServerPorts::Sandboxes::Boot;
 mod Probe;
 use ArmillaryProtocol::{
     DeviceCall, DeviceCallKind, DeviceJoin, DeviceJoined, DeviceLease, DeviceList, DevicePlatform,
-    DevicePrograms, DeviceReply, DeviceView, Folder, FolderContext, FolderOpen, SessionSnapshot,
-    ToolPreview,
+    DevicePrograms, DeviceReply, DeviceView, Folder, FolderContext, FolderOpen, ProjectFileRequest,
+    SessionSnapshot, ToolPreview,
 };
 use ArmillaryServerPorts::Principals::FolderPrefix;
 use ArmillaryTools::Folders::Devices as Reaches;
@@ -166,6 +166,7 @@ impl DeviceStream {
                 continue;
             }
             let Call = DeviceCall {
+                Project: None,
                 Id: Id.clone(),
                 Kind: DeviceCallKind::Recall,
                 Call: None,
@@ -380,6 +381,7 @@ impl Devices {
     pub(crate) async fn CancelFor(&self, Session: &str, Device: &str, Job: &str) -> Result<()> {
         let Binding = self.Identity.VerifiedGuest(Session).await?;
         let Cancel = DeviceCall {
+            Project: None,
             Id: Job.into(),
             Kind: DeviceCallKind::Cancel,
             Path: None,
@@ -536,6 +538,7 @@ impl Devices {
                 && Line.Pending.contains_key(&Id)
             {
                 Line.Send(&DeviceCall {
+                    Project: None,
                     Id: Id.clone(),
                     Kind: DeviceCallKind::Cancel,
                     Path: None,
@@ -558,8 +561,14 @@ impl Devices {
         Outcome
     }
     /// The instructions and skills of a folder, when its device says them in time.
-    async fn Context(&self, Session: &str, Folder: &Folder) -> Option<FolderContext> {
+    async fn Context(
+        &self,
+        Session: &str,
+        Folder: &Folder,
+        Project: ProjectFileRequest,
+    ) -> Option<FolderContext> {
         let Request = DeviceCall {
+            Project: Some(Project),
             Id: Id(),
             Kind: DeviceCallKind::Describe,
             Path: Some(Folder.Path.clone()),
@@ -626,6 +635,7 @@ impl Reaches for Devices {
         Call: &ToolCall,
     ) -> Result<ToolPreview> {
         let Request = DeviceCall {
+            Project: None,
             Id: Id(),
             Kind: DeviceCallKind::Prepare,
             Path: Some(Folder.Path.clone()),
@@ -685,6 +695,7 @@ impl Reaches for Devices {
             Id()
         };
         let Request = DeviceCall {
+            Project: None,
             Id: Key,
             Kind: DeviceCallKind::Invoke,
             Path: Some(Folder.Path.clone()),
@@ -1150,8 +1161,16 @@ impl WorkspaceService {
             return Ok(());
         };
         let Online = self.Store.Online(&Folder.DeviceId);
+        let Request = match &Snapshot.Recipe.ProjectFiles {
+            Some(Setting) => ArmillaryServerPorts::Layers::ProjectSetting(Setting)?,
+            None => ArmillaryServerPorts::Layers::ProjectSetting(&Value::Bool(true))?,
+        };
+        let Some(Request) = Request else {
+            Describe(Snapshot, Online, None);
+            return Ok(());
+        };
         let Reported = if Online {
-            self.Folders.Context(Session, &Folder).await
+            self.Folders.Context(Session, &Folder, Request).await
         } else {
             None
         };

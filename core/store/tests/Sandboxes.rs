@@ -2,6 +2,8 @@ use ArmillaryStore::Store;
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 const Rollback: &str = concat!(
+    include_str!("../schema/rollback/64-MemoryEntryStates.sql"),
+    "\n",
     include_str!("../schema/rollback/63-FolderUnmount.sql"),
     "\n",
     include_str!("../schema/rollback/62-AdministratorPhones.sql"),

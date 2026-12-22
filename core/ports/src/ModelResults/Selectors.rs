@@ -140,7 +140,7 @@ pub fn Validate(Snapshot: &SessionSnapshot) -> Result<()> {
                 })
                 || Selector.Model.Binding.Id != Policy.Binding.Id
                 || Selector.Model.Binding.Instance.Id != Selector.Model.Instance.Id
-                || !crate::Prompts::Names(&Policy.Prompt, &Selector.Prompt.Reference)
+                || !crate::Prompts::Names(&Policy.Prompt, Selector.Prompt.Reference.as_ref())
                 || Selector.Prompt.Sha256 != crate::Digest(Selector.Prompt.Content.as_bytes())
             {
                 return Err(Invalid(

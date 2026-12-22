@@ -55,10 +55,8 @@ pub fn Install(Snapshot: &mut SessionSnapshot, Resolved: &ResolvedAgentDefinitio
             .insert("SourceMemory".into(), Binding.clone());
         match (&Binding.Mode, &Resolved.SourceMemoryPrompt) {
             (PromptMode::None, None) => {}
-            (PromptMode::Reference, Some(Prompt))
-                if Binding.Reference.as_ref().is_some_and(|Reference| {
-                    crate::Prompts::Names(Reference, &Prompt.Reference)
-                }) && Prompt.Sha256 == Digest(Prompt.Content.as_bytes()) =>
+            (PromptMode::Reference | PromptMode::Compose, Some(Prompt))
+                if crate::Prompts::Matches(Binding, Prompt) =>
             {
                 Snapshot
                     .Prompts

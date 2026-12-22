@@ -1,6 +1,6 @@
 //! Project content is read relative to the pinned directory. No path follows symlinks.
 use super::*;
-use ArmillaryProtocol::{SettingsFile, SkillDefinition};
+use ArmillaryProtocol::{ProjectFileRequest, SettingsFile, SkillDefinition};
 use ArmillaryServerPorts::{
     Digest,
     Layers::{Instruction, Project},
@@ -54,6 +54,16 @@ fn Report(Path: &str, Error: &str) -> SettingsFile {
     }
 }
 
+/// An instruction file in an ancestor folder, not followed through a link.
+fn AncestorFile(Path: &std::path::Path) -> Option<std::io::Result<std::fs::File>> {
+    match std::fs::symlink_metadata(Path) {
+        Err(Error) if Error.kind() == std::io::ErrorKind::NotFound => None,
+        Ok(Meta) if Meta.is_file() => Some(std::fs::File::open(Path)),
+        Ok(_) => Some(Err(std::io::Error::other("not a file"))),
+        Err(Error) => Some(Err(Error)),
+    }
+}
+
 impl Workspace {
     fn ProjectFile(&self, Project: &mut Project, Path: &str, IsSkill: bool) {
         let File = match self.OpenIfPresent(Path) {
@@ -64,6 +74,10 @@ impl Workspace {
                 return;
             }
         };
+        Self::Record(Project, Path, IsSkill, File);
+    }
+
+    fn Record(Project: &mut Project, Path: &str, IsSkill: bool, File: std::fs::File) {
         let mut Bytes = Vec::new();
         if File
             .take((FileBytes + 1) as u64)
@@ -129,10 +143,33 @@ impl Workspace {
         Ok(Names)
     }
 
-    pub fn ProjectSettings(&self) -> Project {
+    /// The instruction files `Request` names, in the workspace and, when it
+    /// asks, its ancestor folders, and the workspace's skills.
+    pub fn ProjectSettings(&self, Request: &ProjectFileRequest) -> Project {
         let mut Project = Project::default();
-        for Path in ["AGENTS.md", "ARMILLARY.md", "ARMILLARY.local.md"] {
-            self.ProjectFile(&mut Project, Path, false);
+        let Home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let Names: Vec<&String> = Request
+            .Names
+            .iter()
+            .filter(|Name| ArmillaryServerPorts::ProjectFiles::PlainName(Name))
+            .collect();
+        for (Prefix, Folder) in ArmillaryServerPorts::ProjectFiles::Folders(
+            &self.Path,
+            Request.Ancestors == Some(true),
+            Home.as_deref(),
+        ) {
+            for Name in &Names {
+                if Prefix.is_empty() {
+                    self.ProjectFile(&mut Project, Name, false);
+                    continue;
+                }
+                let Label = format!("{Prefix}{Name}");
+                match AncestorFile(&Folder.join(Name)) {
+                    None => {}
+                    Some(Ok(File)) => Self::Record(&mut Project, &Label, false, File),
+                    Some(Err(_)) => Project.Files.push(Report(&Label, "Unavailable")),
+                }
+            }
         }
         match self.SkillNames() {
             Ok(Names) => {
@@ -166,7 +203,12 @@ fn FilesAreBoundedTextUnderTheRootAndCannotGrantAnything() {
         std::fs::create_dir_all(&Path).unwrap();
         std::fs::write(Path.join("SKILL.md"),format!("---\nname: {Name}\ndescription: Review\nallowed-tools: Exec\ncapabilities: all\n---\nOnly text.")).unwrap();
     }
-    let Project = Workspace.ProjectSettings();
+    let Project = Workspace.ProjectSettings(&ProjectFileRequest {
+        Names: ArmillaryServerPorts::Layers::DefaultProjectFiles
+            .map(String::from)
+            .to_vec(),
+        Ancestors: None,
+    });
     assert_eq!(
         Project
             .Files

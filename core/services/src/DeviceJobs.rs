@@ -327,6 +327,7 @@ impl JobExecutor for RemoteCommand {
             crate::Workspace::Folders::Writable(&Device, Path)?;
         }
         let Request = DeviceCall {
+            Project: None,
             Id: ArmillaryServerPorts::Id(),
             Kind: DeviceCallKind::Prepare,
             Path: Command.Folder.clone(),
@@ -406,6 +407,7 @@ impl JobExecutor for RemoteCommand {
         let Data = Self::Details(Context)?;
         // The call is a question of its own about the Job the call names.
         let Request = DeviceCall {
+            Project: None,
             Id: ArmillaryServerPorts::Id(),
             Kind: DeviceCallKind::Observe,
             Path: None,
@@ -469,6 +471,7 @@ impl JobExecutor for RemoteCommand {
         // The device runs a Job once: a repeated call, after a restart of the
         // Host or a lost connection, is answered with the recorded outcome.
         let Request = DeviceCall {
+            Project: None,
             Id: Context.JobId.clone(),
             Kind: DeviceCallKind::Run,
             Path: Data.Folder.clone(),

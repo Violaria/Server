@@ -18,6 +18,8 @@ fn Entry(Content: &str, Replaces: Option<(&str, u64)>) -> MemoryEntryWrite {
             Entry: Entry.into(),
             ExpectedRevision,
         }),
+        Kind: None,
+        Tools: None,
     }
 }
 fn Origin(Call: &str) -> Option<EntryOrigin<'_>> {

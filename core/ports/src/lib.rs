@@ -26,6 +26,7 @@ pub mod ChunkedCompaction;
 pub mod Compaction;
 pub mod Configuration;
 pub use ArmillaryKernel::Patch;
+pub use ArmillaryKernel::ProjectFiles;
 pub use ArmillaryKernel::SkillFiles;
 pub mod DeferredTools;
 pub mod Dialogue;

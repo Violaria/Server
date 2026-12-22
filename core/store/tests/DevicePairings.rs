@@ -336,6 +336,8 @@ async fn PairingSurvivesAnEmptySandboxRollbackAndUpgrade() {
     let F = Fixture::New().await;
     let Grant = F.Issue(None).await.unwrap();
     F.Exec(concat!(
+        include_str!("../schema/rollback/64-MemoryEntryStates.sql"),
+        "\n",
         include_str!("../schema/rollback/63-FolderUnmount.sql"),
         "\n",
         include_str!("../schema/rollback/62-AdministratorPhones.sql")
@@ -438,6 +440,8 @@ async fn OriginIsAtomicBoundToTheCurrentDeviceKeyAndRevokedWithIt() {
             .unwrap()
     );
     F.Exec(concat!(
+        include_str!("../schema/rollback/64-MemoryEntryStates.sql"),
+        "\n",
         include_str!("../schema/rollback/63-FolderUnmount.sql"),
         "\n",
         include_str!("../schema/rollback/62-AdministratorPhones.sql")

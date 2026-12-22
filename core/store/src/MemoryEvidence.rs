@@ -154,7 +154,15 @@ pub(super) async fn ReadCitation(
         }
         HeadingPath = Some(Chunk.HeadingPath);
     }
+    let Entry = crate::MemoryEntries::States(
+        &mut **Transaction,
+        &Citation.Source.Space,
+        std::slice::from_ref(&Citation.Source.SourceId),
+    )
+    .await?
+    .remove(&Citation.Source.SourceId);
     Ok(Some(MemoryEvidenceSnippet {
+        Entry,
         Citation: Citation.clone(),
         Content: Text.into(),
         Expansion: "Child".into(),

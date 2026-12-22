@@ -431,6 +431,8 @@ async fn PhoneIdentitiesBelongToOneNodeAndEnrollment() {
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Db = Connect(Dir.path()).await;
     sqlx::raw_sql(concat!(
+        include_str!("../schema/rollback/64-MemoryEntryStates.sql"),
+        "\n",
         include_str!("../schema/rollback/63-FolderUnmount.sql"),
         "\n",
         include_str!("../schema/rollback/62-AdministratorPhones.sql")
