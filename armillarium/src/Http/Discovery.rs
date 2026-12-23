@@ -43,6 +43,30 @@ pub(crate) async fn CheckWorkflow(
             .await?,
     ))
 }
+pub(crate) async fn PreviewPrompt(
+    State(Service): State<Arc<Service>>,
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    Body: Body,
+) -> Api<PromptPreview> {
+    Ok(Json(
+        Service
+            .Configuration
+            .PreviewPrompt(&Caller, &Parse(Body, "PromptPreviewRequest")?)
+            .await?,
+    ))
+}
+pub(crate) async fn ListPromptDocuments(
+    State(Service): State<Arc<Service>>,
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    Body: Body,
+) -> Api<PromptDocumentList> {
+    Ok(Json(
+        Service
+            .Configuration
+            .ListPromptDocuments(&Caller, &Parse(Body, "PromptDocumentsRequest")?)
+            .await?,
+    ))
+}
 pub(crate) async fn ListDrivers(State(Service): State<Arc<Service>>) -> Api<DriverCatalog> {
     Ok(Json(Service.Configuration.Drivers()))
 }

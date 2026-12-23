@@ -761,6 +761,32 @@ impl ConfigurationService {
         self.FollowConfig(Kind).await?;
         Ok(Published)
     }
+    /// The text a prompt binding renders now, its documents read from their bases.
+    pub async fn PreviewPrompt(
+        &self,
+        Caller: &Caller,
+        Request: &PromptPreviewRequest,
+    ) -> Result<PromptPreview> {
+        Caller.RequireScope(&Scope::ConfigurationRead)?;
+        crate::Api::ValidateInput("PromptPreviewRequest", Request)?;
+        let (Content, Parts) = self
+            .Store
+            .PreviewPrompt(&Request.Binding, &Documents::LiveDocuments(self))
+            .await
+            .map_err(|Error| Error.Param("Purpose", Request.Purpose.as_str()))?;
+        Ok(PromptPreview { Content, Parts })
+    }
+    /// The files of a knowledge base that a document part of a prompt may name.
+    pub async fn ListPromptDocuments(
+        &self,
+        Caller: &Caller,
+        Request: &PromptDocumentsRequest,
+    ) -> Result<PromptDocumentList> {
+        Caller.RequireScope(&Scope::ConfigurationRead)?;
+        crate::Api::ValidateInput("PromptDocumentsRequest", Request)?;
+        let (Paths, Truncated) = self.PromptDocumentFiles(&Request.Base).await?;
+        Ok(PromptDocumentList { Paths, Truncated })
+    }
     /// One entry per driver: the capabilities a driver serves through its
     /// implementations and the instance parameters they read join its own.
     pub fn Drivers(&self) -> DriverCatalog {

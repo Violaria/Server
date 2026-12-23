@@ -1,7 +1,7 @@
 {
   "repository": "Armillary Kernel",
-  "revision": "9a16a9cb33640696d31ef7d3cc337c4648c033be",
-  "protocolRevision": "65ca278e6410cea698352f7120f67e323a1a63c5",
+  "revision": "32ac01cadab6c31b019020ff6ce7748281fa3342",
+  "protocolRevision": "6a2d5b4c71b1dc35314ce4024c8286f8d69201c3",
   "protocolVersion": "3.0",
   "adaptation": "Cargo workspace Protocol path uses the consumer artifact; source provenance renamed.",
   "sourceFiles": {

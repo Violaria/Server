@@ -423,6 +423,51 @@ impl Store {
             }
         }
     }
+    /// What a prompt binding renders now, and the text of each of its parts.
+    /// Variables keep their placeholders, as no Session supplies them.
+    pub async fn PreviewPrompt(
+        &self,
+        Binding: &PromptBinding,
+        Documents: &dyn ArmillaryServerPorts::Prompts::PromptDocuments,
+    ) -> Result<(String, Vec<String>)> {
+        let Required = || Fault::New("Prompt.Required", "Prompt reference is missing");
+        let Parts = match Binding.Mode {
+            PromptMode::None => vec![],
+            PromptMode::Reference => vec![PromptPart {
+                Prompt: Some(Binding.Reference.clone().ok_or_else(Required)?),
+                Document: None,
+            }],
+            PromptMode::Compose => Binding.Parts.clone().ok_or_else(Required)?,
+        };
+        let mut Texts = Vec::new();
+        for Part in &Parts {
+            match (&Part.Prompt, &Part.Document) {
+                (Some(Reference), None) => {
+                    let Prompt = self.PromptDefinition(Reference).await?;
+                    let Values: BTreeMap<String, String> = Prompt
+                        .Variables
+                        .iter()
+                        .map(|Name| (Name.clone(), format!("{{{{{Name}}}}}")))
+                        .collect();
+                    let Rendered = ArmillaryServerPorts::Prompts::Render(
+                        &Prompt,
+                        Reference.Language.as_deref(),
+                        &Values,
+                    )?;
+                    Texts.push(Rendered.Content);
+                }
+                (None, Some(Document)) => {
+                    ArmillaryServerPorts::Prompts::DocumentPath(&Document.Base.Id, &Document.Path)?;
+                    let Base = ConfigRef {
+                        Id: Document.Base.Id.clone(),
+                    };
+                    Texts.push(Documents.Read(&Base, &Document.Path).await?.1);
+                }
+                _ => return Err(Required()),
+            }
+        }
+        Ok((ArmillaryServerPorts::Prompts::Join(&Texts)?, Texts))
+    }
     pub async fn Resolve(
         &self,
         Reference: &VersionRef,

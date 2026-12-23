@@ -448,6 +448,82 @@
         }
       ]
     },
+    "PromptPreviewRequest": {
+      "type": "object",
+      "description": "A prompt binding to render as a Session would read it now; variables keep their placeholders.",
+      "properties": {
+        "Purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Binding": {
+          "$ref": "#/$defs/PromptBinding"
+        }
+      },
+      "required": [
+        "Purpose",
+        "Binding"
+      ],
+      "additionalProperties": false
+    },
+    "PromptPreview": {
+      "type": "object",
+      "description": "The text a prompt binding renders, and the text of each of its parts in order.",
+      "properties": {
+        "Content": {
+          "type": "string"
+        },
+        "Parts": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "Content",
+        "Parts"
+      ],
+      "additionalProperties": false
+    },
+    "PromptDocumentsRequest": {
+      "type": "object",
+      "description": "A knowledge base whose files a document part of a prompt may name.",
+      "properties": {
+        "Base": {
+          "$ref": "#/$defs/ConfigRef"
+        }
+      },
+      "required": [
+        "Base"
+      ],
+      "additionalProperties": false
+    },
+    "PromptDocumentList": {
+      "type": "object",
+      "description": "The files of a knowledge base a document part may name, by path, and whether the list stopped at its limit.",
+      "properties": {
+        "Paths": {
+          "type": "array",
+          "maxItems": 5000,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "Truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "Paths",
+        "Truncated"
+      ],
+      "additionalProperties": false
+    },
     "PromptSnapshot": {
       "type": "object",
       "properties": {

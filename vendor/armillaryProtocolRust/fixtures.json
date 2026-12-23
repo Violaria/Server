@@ -12736,5 +12736,76 @@
         }
       ]
     }
+  },
+  {
+    "Name": "prompt preview of a composed binding",
+    "Type": "PromptPreviewRequest",
+    "Valid": true,
+    "Value": {
+      "Purpose": "System",
+      "Binding": {
+        "Mode": "Compose",
+        "Parts": [
+          {
+            "Prompt": {
+              "Id": "Guidance",
+              "Language": "en"
+            }
+          },
+          {
+            "Document": {
+              "Base": {
+                "Id": "Prompts"
+              },
+              "Path": "Personae/Alfred.md"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "Name": "prompt preview without purpose",
+    "Type": "PromptPreviewRequest",
+    "Valid": false,
+    "Value": {
+      "Binding": {
+        "Mode": "None"
+      }
+    }
+  },
+  {
+    "Name": "rendered prompt preview",
+    "Type": "PromptPreview",
+    "Valid": true,
+    "Value": {
+      "Content": "Guidance.\n\nAlfred.",
+      "Parts": [
+        "Guidance.",
+        "Alfred."
+      ]
+    }
+  },
+  {
+    "Name": "documents of a knowledge base",
+    "Type": "PromptDocumentsRequest",
+    "Valid": true,
+    "Value": {
+      "Base": {
+        "Id": "Prompts"
+      }
+    }
+  },
+  {
+    "Name": "listed prompt documents",
+    "Type": "PromptDocumentList",
+    "Valid": true,
+    "Value": {
+      "Paths": [
+        "Officia.md",
+        "Personae/Alfred.md"
+      ],
+      "Truncated": false
+    }
   }
 ]

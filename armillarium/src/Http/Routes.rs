@@ -84,6 +84,8 @@ pub(crate) fn Operations() -> Vec<Operation> {
         Operation("ListDrivers", ListDrivers),
         Operation("ListWorkflowNodes", ListWorkflowNodes),
         Operation("CheckWorkflow", CheckWorkflow),
+        Operation("PreviewPrompt", PreviewPrompt),
+        Operation("ListPromptDocuments", ListPromptDocuments),
         Operation("CurrentIdentity", CurrentIdentity),
         Operation("BrowserLogin", BrowserLogin),
         Operation("BrowserLogout", BrowserLogout),

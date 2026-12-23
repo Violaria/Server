@@ -111,6 +111,17 @@ impl ConfigurationService {
     }
 }
 
+impl ConfigurationService {
+    /// The files of the knowledge base `Base` names, at most as many as a list holds.
+    pub(super) async fn PromptDocumentFiles(
+        &self,
+        Base: &ConfigRef,
+    ) -> Result<(Vec<String>, bool)> {
+        let Resolved = self.DocumentBase(Base).await?;
+        self.Notes.Files(&Resolved, 5000).await
+    }
+}
+
 /// Reads the documents of composed prompts from their bases now.
 pub(crate) struct LiveDocuments<'a>(pub &'a ConfigurationService);
 

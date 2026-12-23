@@ -1343,6 +1343,31 @@ impl Notes {
             .ok_or_else(Outside)?;
         Ok((Root, Relative, Kind))
     }
+    /// The files of a base that a read may name, by path, at most `Limit`,
+    /// and whether more remain.
+    pub(crate) async fn Files(
+        &self,
+        Resolved: &ResolvedCapability,
+        Limit: usize,
+    ) -> Result<(Vec<String>, bool)> {
+        let Selection = NoteSelection::Parse(&Resolved.Binding.Parameters)?;
+        let Instance = &Resolved.Instance;
+        let Kind = Kind::Of(&Instance.Driver).ok_or_else(|| {
+            Fault::New("Knowledge.ReadUnsupported", "This base cannot read files")
+        })?;
+        let Root = self.Root(Instance)?;
+        Blocking(move || -> Result<(Vec<String>, bool)> {
+            let Found = Walk(&Root, &Selection, Kind == Kind::Repos).map_err(Unreadable)?;
+            let mut Paths: Vec<String> = Found
+                .into_keys()
+                .filter(|Path| Selection.Holds(Path))
+                .collect();
+            let Truncated = Paths.len() > Limit;
+            Paths.truncate(Limit);
+            Ok((Paths, Truncated))
+        })
+        .await?
+    }
     /// Whether bases of `Driver` can read their files.
     pub(crate) fn ReadsFiles(Driver: &str) -> bool {
         Kind::Of(Driver).is_some()
