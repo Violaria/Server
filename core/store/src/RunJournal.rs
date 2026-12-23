@@ -181,6 +181,27 @@ impl ContextJournal for StoreJournal {
             ArmillaryServerPorts::RunStart::Message,
         ))
     }
+    async fn EarlierRuns(&self) -> Result<Vec<ArmillaryServerPorts::EarlierRun>> {
+        let Rows = sqlx::query("SELECT r.Id,r.Snapshot,(SELECT m.Id FROM Messages m WHERE m.RunId=r.Id ORDER BY m.Ordinal LIMIT 1) AS Start FROM Runs r WHERE r.SessionId=? AND r.Id<>? AND json_extract(r.Snapshot,'$.SourceMemoryContext') IS NOT NULL")
+            .bind(&self.SessionId)
+            .bind(&self.RunId)
+            .fetch_all(&self.Store.Pool)
+            .await
+            .map_err(Database)?;
+        Rows.into_iter()
+            .filter_map(|Row| {
+                let Start: Option<String> = Row.get("Start");
+                Some((Row, Start?))
+            })
+            .map(|(Row, Start)| {
+                Ok(ArmillaryServerPorts::EarlierRun {
+                    RunId: Row.get("Id"),
+                    Start,
+                    Snapshot: Decode(Row.get("Snapshot"))?,
+                })
+            })
+            .collect()
+    }
     async fn FreezeSourceMemory(
         &self,
         Context: &SourceMemoryContext,

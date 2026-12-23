@@ -203,12 +203,13 @@ pub(super) async fn Dispatch<T: NativeApi>(
     let Wait = InferenceWait(Request.Body["stream"] == true, Request);
     let Response = super::Request(Api.Transport(), Context, Url, Request, Wait).await?;
     if !Response.status().is_success() {
-        return Err(crate::Transport::ResponseFailure(
+        let Failure = crate::Transport::ResponseFailure(
             &Response,
             T::Refusals,
             "Model.Http",
             "Native chat endpoint rejected the request",
-        ));
+        );
+        return Err(crate::Transport::Rejected(Failure, Response).await);
     }
     Ok(Response)
 }

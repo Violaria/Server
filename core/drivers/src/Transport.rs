@@ -384,6 +384,19 @@ pub(crate) fn ResponseFailure(
         Message,
     )
 }
+/// The provider's own error message, which names the rejected field.
+pub(crate) async fn Rejected(Fault: Fault, Response: reqwest::Response) -> Fault {
+    let Ok(Body) = BoundedBody(Response, 16384).await else {
+        return Fault;
+    };
+    let Ok(Value) = serde_json::from_slice::<Value>(&Body) else {
+        return Fault;
+    };
+    match Value["error"]["message"].as_str() {
+        Some(Text) => Fault.Param("Upstream", Text.chars().take(512).collect::<String>()),
+        None => Fault,
+    }
+}
 fn StatusFailure(
     Status: u16,
     Retry: Option<&str>,

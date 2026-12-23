@@ -420,6 +420,16 @@ pub struct ParkedToolTurn {
     pub WaitingCall: String,
 }
 
+/// An earlier Run of the Session that froze a source selection: its frame
+/// stays before its first message in every later request.
+#[derive(Clone, Debug)]
+pub struct EarlierRun {
+    pub RunId: String,
+    /// The Run's first message.
+    pub Start: String,
+    pub Snapshot: SessionSnapshot,
+}
+
 /// Where the current Run begins in the conversation a journal returns. The
 /// frames of a Run go before its first message, so the conversation before
 /// them is the same in every request of the Session.

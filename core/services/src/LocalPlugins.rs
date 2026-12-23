@@ -157,6 +157,9 @@ pub(crate) fn Hooks(Plugins: &[LocalPlugin]) -> Result<(Vec<HookView>, Vec<HookP
                 Event: Hook.Event.clone(),
                 Tools: Hook.Tools.clone(),
                 Workspaces: Some(Plugin.Grants.iter().cloned().collect()),
+                Recipes: None,
+                Recent: None,
+                Check: None,
                 ReadsWorkspace,
                 TimeoutSeconds: Hook.TimeoutSeconds,
             });

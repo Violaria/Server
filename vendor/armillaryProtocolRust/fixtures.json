@@ -12620,5 +12620,121 @@
       "Recipe": "Aurora",
       "Signals": []
     }
+  },
+  {
+    "Name": "a check instead of a script",
+    "Type": "HookDefinition",
+    "Valid": true,
+    "Value": {
+      "Id": "ExcludedFoods",
+      "Revision": 1,
+      "Enabled": true,
+      "Event": "PreToolUse",
+      "Tools": [
+        "Phone*"
+      ],
+      "Recipes": [
+        "Alfred"
+      ],
+      "Recent": 3,
+      "ReadsWorkspace": false,
+      "TimeoutSeconds": 30,
+      "Check": {
+        "Binding": "Qwen3-VL-8B-Decide",
+        "Rules": [
+          {
+            "Name": "NoBlood",
+            "Text": "The order contains no dish made with animal blood."
+          }
+        ],
+        "Threshold": 0.5,
+        "Decision": "Deny"
+      }
+    }
+  },
+  {
+    "Name": "a hook has a script or a check, not both",
+    "Type": "HookDefinition",
+    "Valid": false,
+    "Value": {
+      "Id": "ExcludedFoods",
+      "Revision": 1,
+      "Enabled": true,
+      "Event": "PreToolUse",
+      "Tools": [
+        "Phone*"
+      ],
+      "Recipes": [
+        "Alfred"
+      ],
+      "Recent": 3,
+      "ReadsWorkspace": false,
+      "TimeoutSeconds": 30,
+      "Check": {
+        "Binding": "Qwen3-VL-8B-Decide",
+        "Rules": [
+          {
+            "Name": "NoBlood",
+            "Text": "The order contains no dish made with animal blood."
+          }
+        ],
+        "Threshold": 0.5,
+        "Decision": "Deny"
+      },
+      "Script": {
+        "Language": "Shell",
+        "Source": "true"
+      }
+    }
+  },
+  {
+    "Name": "a hook has a script or a check",
+    "Type": "HookDefinition",
+    "Valid": false,
+    "Value": {
+      "Id": "ExcludedFoods",
+      "Revision": 1,
+      "Enabled": true,
+      "Event": "PreToolUse",
+      "Tools": [
+        "Phone*"
+      ],
+      "Recipes": [
+        "Alfred"
+      ],
+      "Recent": 3,
+      "ReadsWorkspace": false,
+      "TimeoutSeconds": 30
+    }
+  },
+  {
+    "Name": "a check names at least one rule",
+    "Type": "HookCheck",
+    "Valid": false,
+    "Value": {
+      "Binding": "Qwen3-VL-8B-Decide",
+      "Rules": [],
+      "Threshold": 0.5,
+      "Decision": "Deny"
+    }
+  },
+  {
+    "Name": "recent results in a hook input",
+    "Type": "HookInput",
+    "Valid": true,
+    "Value": {
+      "Event": "PreToolUse",
+      "Hook": "ExcludedFoods",
+      "SessionId": "s",
+      "WorkspaceId": "w",
+      "Recent": [
+        {
+          "Name": "PhoneObserve",
+          "Arguments": {},
+          "Content": "Cart: rice",
+          "IsError": false
+        }
+      ]
+    }
   }
 ]

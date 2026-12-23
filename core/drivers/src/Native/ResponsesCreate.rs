@@ -37,12 +37,13 @@ impl ResponsesDriver {
         let Wait = InferenceWait(false, &Request);
         let Response = super::Request(&self.Transport, Context, &Endpoint, &Request, Wait).await?;
         if !Response.status().is_success() {
-            return Err(crate::Transport::ResponseFailure(
+            let Failure = crate::Transport::ResponseFailure(
                 &Response,
                 Responses::Refusals,
                 "Model.Http",
                 "Background creation was rejected",
-            ));
+            );
+            return Err(crate::Transport::Rejected(Failure, Response).await);
         }
         let Origin = ArmillaryServerPorts::Native::Origin(Context, Responses::ResponseFormat)?;
         let Operation = if Request.Body["stream"] == true {

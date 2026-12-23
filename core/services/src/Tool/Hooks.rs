@@ -1,7 +1,10 @@
 //! Runs the hooks of local plugins and of the configuration, and records what
 //! they decide.
 use super::*;
+use crate::CapabilityRouting::{Capabilities, CapabilityInvocation};
+use ArmillaryServerPorts::Gateway::Ledger::DispatchAuthority;
 use ArmillaryServerPorts::Hooks::{HookHost, HookVerdict};
+use ArmillaryServerPorts::StableJson;
 use ArmillaryTools::{HookProgram, HookPrograms, WorkerSandbox};
 use std::sync::RwLock;
 
@@ -18,18 +21,67 @@ pub(crate) struct Hooks {
     Reading: Mutex<()>,
     Tools: Arc<Tools>,
     Store: Store,
+    Capabilities: Arc<Capabilities>,
 }
 
-/// The hooks in the order they are asked, with their programs.
+/// The hooks in the order they are asked, with their programs and checks.
 struct Loaded {
     Views: Vec<HookView>,
     Programs: HookPrograms,
+    Checks: BTreeMap<String, Judge>,
+}
+
+/// A published check and the decision binding it asks, resolved when the
+/// hooks were read; a binding that does not resolve fails every check.
+struct Judge {
+    Check: HookCheck,
+    Binding: std::result::Result<ResolvedCapability, Fault>,
+}
+
+/// The longest a check may take: a remote decision model answers in seconds.
+const CheckTimeLimit: u64 = 60;
+/// The capability a check asks.
+const DecisionCapability: &str = "Text.Decide";
+
+/// Whether a hook limited to `recipes` applies to a Session of `recipe`: the
+/// Recipe or its family before `@` is named.
+fn ForRecipe(Recipes: Option<&Vec<String>>, Recipe: &str) -> bool {
+    let Family = Recipe.split_once('@').map_or(Recipe, |(Family, _)| Family);
+    Recipes.is_none_or(|Recipes| Recipes.iter().any(|Id| Id == Recipe || Id == Family))
+}
+
+/// What the decision model reads: the pending call and the results before it.
+fn CheckState(Call: &ToolCall, Recent: &[HookRecentResult]) -> String {
+    let mut Arguments = Call.Arguments.to_string();
+    if Arguments.len() > 4096 {
+        let mut End = 4096;
+        while !Arguments.is_char_boundary(End) {
+            End -= 1;
+        }
+        Arguments.truncate(End);
+    }
+    let mut State = format!(
+        "# Pending action\nTool: {}\nArguments: {}\n\n# Recent results, newest first\n",
+        Call.Name, Arguments
+    );
+    if Recent.is_empty() {
+        State.push_str("(none)\n");
+    }
+    for Result in Recent {
+        State.push_str(&format!(
+            "\n## {}{}\n{}\n",
+            Result.Name,
+            if Result.IsError { " (failed)" } else { "" },
+            Result.Content
+        ));
+    }
+    State
 }
 
 /// The program of a published hook: its script as an argument of the
 /// interpreter, run where every sandbox already reads.
-fn Program(Definition: &HookDefinition) -> HookProgram {
-    let (Interpreter, Options): (_, &[&str]) = match Definition.Script.Language {
+fn Program(Definition: &HookDefinition, Script: &HookScript) -> HookProgram {
+    let (Interpreter, Options): (_, &[&str]) = match Script.Language {
         HookLanguage::Python => ("/usr/bin/python3", &["-I", "-c"]),
         HookLanguage::Shell => ("/usr/bin/bash", &["-c"]),
     };
@@ -39,7 +91,7 @@ fn Program(Definition: &HookDefinition) -> HookProgram {
         Arguments: Options
             .iter()
             .map(|Option| (*Option).to_owned())
-            .chain([Definition.Script.Source.clone()])
+            .chain([Script.Source.clone()])
             .collect(),
         Directory: "/usr/bin".into(),
         Files: None,
@@ -53,7 +105,7 @@ impl Loaded {
     fn Applicable<'a>(
         &'a self,
         Event: &'a HookEvent,
-        Workspace: &'a str,
+        Context: &'a SessionContext,
         Tool: Option<&'a str>,
     ) -> impl Iterator<Item = &'a HookView> {
         self.Views.iter().filter(move |View| {
@@ -61,7 +113,8 @@ impl Loaded {
                 && View
                     .Workspaces
                     .as_ref()
-                    .is_none_or(|Granted| Granted.iter().any(|Id| Id == Workspace))
+                    .is_none_or(|Granted| Granted.iter().any(|Id| *Id == Context.WorkspaceId))
+                && ForRecipe(View.Recipes.as_ref(), &Context.Snapshot.Recipe.Id)
                 && Tool.is_none_or(|Tool| Covers(View.Tools.as_ref(), Tool))
         })
     }
@@ -101,10 +154,15 @@ fn Read(Event: &HookEvent, Printed: Value) -> Result<HookOutput> {
 }
 
 impl Hooks {
-    pub(crate) async fn Open(Config: &HostConfig, Tools: Arc<Tools>, Store: Store) -> Result<Self> {
+    pub(crate) async fn Open(
+        Config: &HostConfig,
+        Tools: Arc<Tools>,
+        Store: Store,
+        Capabilities: Arc<Capabilities>,
+    ) -> Result<Self> {
         let Plugins = Config.LocalPlugins.clone();
         let Sandbox = Config.WorkerSandbox();
-        let Loaded = Self::Load(&Plugins, Sandbox.as_ref(), &Store).await?;
+        let Loaded = Self::Load(&Plugins, Sandbox.as_ref(), &Store, &Capabilities).await?;
         Ok(Self {
             Plugins,
             Sandbox,
@@ -112,7 +170,44 @@ impl Hooks {
             Reading: Mutex::default(),
             Tools,
             Store,
+            Capabilities,
         })
+    }
+    /// The `Text.Decide` binding `id` names, at its newest revision.
+    async fn DecisionBinding(
+        Store: &Store,
+        Capabilities: &Capabilities,
+        Id: &str,
+    ) -> Result<ResolvedCapability> {
+        let Invalid = |Error: serde_json::Error| Fault::New("Config.Invalid", Error.to_string());
+        let Reference = |Id: &str| ConfigRef { Id: Id.into() };
+        let Binding: CapabilityBinding = serde_json::from_value(
+            Store
+                .ResolvedConfig("CapabilityBindings", &Reference(Id))
+                .await?,
+        )
+        .map_err(Invalid)?;
+        if Binding.Capability.Id != DecisionCapability {
+            return Err(Fault::New(
+                "Config.Invalid",
+                "A check asks a Text.Decide capability binding",
+            )
+            .Param("Field", "Check.Binding"));
+        }
+        let Capability: CapabilityDefinition = serde_json::from_value(
+            Store
+                .ResolvedConfig("Capabilities", &Binding.Capability)
+                .await?,
+        )
+        .map_err(Invalid)?;
+        let Instance: BackendInstance =
+            serde_json::from_value(Store.ResolvedConfig("Instances", &Binding.Instance).await?)
+                .map_err(Invalid)?;
+        let Instance = ArmillaryServerPorts::Configuration::BindingInstance(
+            Instance,
+            Some(&Binding.Capability.Id),
+        );
+        Capabilities.PinService(Binding, Capability, Instance)
     }
     /// The hooks of the plugins, then the enabled published ones by ID. A
     /// published hook that can no longer run stays listed, so that a call it
@@ -121,7 +216,9 @@ impl Hooks {
         Plugins: &[LocalPlugins::LocalPlugin],
         Sandbox: Option<&WorkerSandbox>,
         Store: &Store,
+        Capabilities: &Capabilities,
     ) -> Result<Loaded> {
+        let mut Checks = BTreeMap::new();
         let (mut Views, Programs) = LocalPlugins::Hooks(Plugins)?;
         let mut Programs = HookPrograms::New(Programs, Sandbox.cloned())?;
         let mut Newest = BTreeMap::new();
@@ -135,8 +232,26 @@ impl Hooks {
                 eprintln!("Hook {}: a local plugin has this name", Definition.Id);
                 continue;
             }
-            if let Err(Error) = Programs.Add(Program(&Definition), Sandbox) {
-                eprintln!("Hook {}: {}", Definition.Id, Error.Code);
+            match (&Definition.Script, &Definition.Check) {
+                (Some(Script), _) => {
+                    if let Err(Error) = Programs.Add(Program(&Definition, Script), Sandbox) {
+                        eprintln!("Hook {}: {}", Definition.Id, Error.Code);
+                    }
+                }
+                (None, Some(Check)) => {
+                    let Binding = Self::DecisionBinding(Store, Capabilities, &Check.Binding).await;
+                    if let Err(Error) = &Binding {
+                        eprintln!("Hook {}: {}", Definition.Id, Error.Code);
+                    }
+                    Checks.insert(
+                        Definition.Id.clone(),
+                        Judge {
+                            Check: Check.clone(),
+                            Binding,
+                        },
+                    );
+                }
+                (None, None) => eprintln!("Hook {}: no script or check", Definition.Id),
             }
             Views.push(HookView {
                 Hook: Definition.Id,
@@ -145,16 +260,29 @@ impl Hooks {
                 Event: Definition.Event,
                 Tools: Definition.Tools,
                 Workspaces: Definition.Workspaces,
+                Recipes: Definition.Recipes,
+                Recent: Definition.Recent,
+                Check: Definition.Check.is_some().then_some(true),
                 ReadsWorkspace: Definition.ReadsWorkspace,
                 TimeoutSeconds: Definition.TimeoutSeconds,
             });
         }
-        Ok(Loaded { Views, Programs })
+        Ok(Loaded {
+            Views,
+            Programs,
+            Checks,
+        })
     }
     /// Reads the published hooks again; calls under way keep those they began with.
     pub(crate) async fn Reload(&self) -> Result<()> {
         let _Reading = self.Reading.lock().await;
-        let Loaded = Self::Load(&self.Plugins, self.Sandbox.as_ref(), &self.Store).await?;
+        let Loaded = Self::Load(
+            &self.Plugins,
+            self.Sandbox.as_ref(),
+            &self.Store,
+            &self.Capabilities,
+        )
+        .await?;
         *self.Current.write().expect("hooks") = Arc::new(Loaded);
         Ok(())
     }
@@ -162,11 +290,32 @@ impl Hooks {
         self.Current.read().expect("hooks").clone()
     }
     /// Refuses a definition this Host could not run.
-    pub(crate) fn Validate(&self, Definition: &HookDefinition) -> Result<()> {
+    pub(crate) async fn Validate(&self, Definition: &HookDefinition) -> Result<()> {
         let Invalid = |Field: &str, Message: &str| {
             Err(Fault::New("Config.Invalid", Message).Param("Field", Field))
         };
-        let Limit = LocalPlugins::TimeLimit(&Definition.Event);
+        if Definition.Recent.is_some()
+            && !matches!(
+                Definition.Event,
+                HookEvent::PreToolUse | HookEvent::PostToolUse
+            )
+        {
+            return Invalid("Recent", "Only a tool event reads recent results");
+        }
+        let Limit = match &Definition.Check {
+            Some(Check) => {
+                if Definition.Event != HookEvent::PreToolUse {
+                    return Invalid("Check", "A check runs only before a tool call");
+                }
+                let mut Names = std::collections::BTreeSet::new();
+                if !Check.Rules.iter().all(|Rule| Names.insert(&Rule.Name)) {
+                    return Invalid("Check.Rules", "Rule names repeat");
+                }
+                Self::DecisionBinding(&self.Store, &self.Capabilities, &Check.Binding).await?;
+                CheckTimeLimit
+            }
+            None => LocalPlugins::TimeLimit(&Definition.Event),
+        };
         if Definition.TimeoutSeconds > Limit {
             return Err(
                 Fault::New("Config.Invalid", "The event does not allow this time limit")
@@ -185,7 +334,13 @@ impl Hooks {
         if Taken {
             return Invalid("Id", "A local plugin has a hook of this name");
         }
-        HookPrograms::New(vec![Program(Definition)], self.Sandbox.clone()).map(drop)
+        match (&Definition.Script, &Definition.Check) {
+            (Some(Script), None) => {
+                HookPrograms::New(vec![Program(Definition, Script)], self.Sandbox.clone()).map(drop)
+            }
+            (None, Some(_)) => Ok(()),
+            _ => Invalid("Script", "A hook has either a script or a check"),
+        }
     }
     /// Asks one hook and records its answer. The outer error is a cancelled
     /// execution or a Store that cannot record.
@@ -198,7 +353,16 @@ impl Hooks {
     ) -> Result<Answer> {
         let mut Input = Input.clone();
         Input.Hook = View.Hook.clone();
-        let Answer = self.Answer(Loaded, Context, &Input).await;
+        let Answer = match self.Recent(View, Context, &Input).await {
+            Ok(Recent) => {
+                Input.Recent = Recent;
+                match Loaded.Checks.get(&View.Hook) {
+                    Some(Judge) => self.Judge(Judge, View, Context, &Input).await,
+                    None => self.Answer(Loaded, Context, &Input).await,
+                }
+            }
+            Err(Error) => Err(Error),
+        };
         let (Outcome, Message) = match &Answer {
             Err(Fault) if Fault.Code == "Run.Cancelled" => return Err(Fault::Cancelled()),
             Err(Fault) => (Fault.Code.as_str(), None),
@@ -209,6 +373,131 @@ impl Hooks {
         };
         self.Record(View, &Input, Outcome, Message).await?;
         Ok(Answer)
+    }
+    /// The results of the execution before the call, as many as the hook reads.
+    async fn Recent(
+        &self,
+        View: &HookView,
+        Context: &SessionContext,
+        Input: &HookInput,
+    ) -> Result<Option<Vec<HookRecentResult>>> {
+        let Wanted = View.Recent.map_or(0, |Count| Count as usize);
+        let (Some(Execution), Some(Call)) = (Input.ExecutionId.as_deref(), Input.Call.as_ref())
+        else {
+            return Ok(None);
+        };
+        if Wanted == 0 {
+            return Ok(None);
+        }
+        let Recent = self
+            .Store
+            .RecentToolResults(&Context.SessionId, Execution, Some(&Call.Id), Wanted)
+            .await?;
+        Ok(Some(Recent))
+    }
+    /// Asks the decision model whether the pending call breaks a rule of the
+    /// check. The first rule at or above the threshold decides; a refused or
+    /// missing answer is a failure, which refuses the call.
+    async fn Judge(
+        &self,
+        Judge: &Judge,
+        View: &HookView,
+        Context: &SessionContext,
+        Input: &HookInput,
+    ) -> Answer {
+        let Binding = Judge.Binding.as_ref().map_err(Clone::clone)?;
+        let Call = Input
+            .Call
+            .as_ref()
+            .ok_or_else(|| Fault::New("Hook.CheckInput", "A check needs a pending tool call"))?;
+        let Recent = Input.Recent.as_deref().map_or(&[][..], |Recent| Recent);
+        let Request = DecisionInput {
+            State: CheckState(Call, Recent),
+            Images: None,
+            Questions: Judge
+                .Check
+                .Rules
+                .iter()
+                .map(|Rule| DecisionQuestion {
+                    Name: Rule.Name.clone(),
+                    Kind: DecisionKind::Binary,
+                    Question: format!(
+                        "Does carrying out the pending action break this rule? {}",
+                        Rule.Text
+                    ),
+                    Options: None,
+                    Image: None,
+                })
+                .collect(),
+        };
+        let Operation = StableJson::Digest(&json!([
+            "HookCheck",
+            View.Hook,
+            View.Version,
+            Context.SessionId,
+            Input.ExecutionId,
+            Call.Id
+        ]));
+        let Authority = DispatchAuthority {
+            Owner: GatewayCallOwner::Host(GatewayHostOwner {
+                SessionId: Some(Context.SessionId.clone()),
+                Kind: "Host".into(),
+                OperationId: Operation.clone(),
+            }),
+            Fence: None,
+        };
+        // The check is Host work for the Session, so it carries no Run.
+        let Owned = SessionContext {
+            RunId: String::new(),
+            ..Context.clone()
+        };
+        let Request = json!(Request);
+        let Asked = self.Capabilities.CallGoverned(
+            CapabilityInvocation {
+                Context: Some(&Owned),
+                Authority: &Authority,
+                Consumer: "Host.Capability",
+                Operation: &Operation,
+                Fingerprint: None,
+            },
+            Binding,
+            &Request,
+            &Context.Control.Cancel,
+        );
+        let Output = tokio::time::timeout(Duration::from_secs(View.TimeoutSeconds), Asked)
+            .await
+            .map_err(|_| Fault::New("Hook.Timeout", "The check did not answer in time"))??;
+        let Decided: DecisionOutput = serde_json::from_value(Output.Data)
+            .map_err(|Error| Fault::New("Hook.CheckOutput", Error.to_string()))?;
+        let Threshold = Judge.Check.Threshold.map_or(0.5, |Threshold| Threshold);
+        for Rule in &Judge.Check.Rules {
+            let Answer = Decided
+                .Answers
+                .iter()
+                .find(|Answer| Answer.Name == Rule.Name);
+            let Probability = match Answer {
+                Some(Answer) if Answer.Outcome == DecisionOutcome::Answered => Answer.Probability,
+                _ => None,
+            }
+            .ok_or_else(|| {
+                Fault::New(
+                    "Hook.CheckUnanswered",
+                    "The decision model left a rule unanswered",
+                )
+                .Param("Rule", Rule.Name.clone())
+            })?;
+            if Probability >= Threshold {
+                return Ok(Some(HookOutput {
+                    Decision: match Judge.Check.Decision {
+                        HookCheckDecision::Deny => "Deny",
+                        HookCheckDecision::Ask => "Ask",
+                    }
+                    .into(),
+                    Message: format!("{}: {} (p = {:.2})", Rule.Name, Rule.Text, Probability),
+                }));
+            }
+        }
+        Ok(None)
     }
     async fn Answer(&self, Loaded: &Loaded, Context: &SessionContext, Input: &HookInput) -> Answer {
         // A folder of a client's device is not on the Host.
@@ -289,6 +578,7 @@ impl ScopedHooks {
             Continuations: None,
             State: None,
             Workspace: None,
+            Recent: None,
         }
     }
     /// What the hooks of `input.event` tell the model. A failed hook tells it
@@ -301,7 +591,7 @@ impl ScopedHooks {
     ) -> Result<Vec<HookNotice>> {
         let mut Notices = Vec::new();
         let Loaded = self.Hooks.Current();
-        for View in Loaded.Applicable(&Input.Event, &Context.WorkspaceId, Tool) {
+        for View in Loaded.Applicable(&Input.Event, Context, Tool) {
             if let Ok(Some(Output)) = self.Hooks.Ask(&Loaded, View, Context, Input).await? {
                 Notices.push(HookNotice {
                     Hook: View.Hook.clone(),
@@ -319,7 +609,7 @@ impl HookHost for ScopedHooks {
         Input.Call = Some(Call.clone());
         let mut Asked = None;
         let Loaded = self.Hooks.Current();
-        for View in Loaded.Applicable(&Input.Event, &Context.WorkspaceId, Some(&Call.Name)) {
+        for View in Loaded.Applicable(&Input.Event, Context, Some(&Call.Name)) {
             match self.Hooks.Ask(&Loaded, View, Context, &Input).await? {
                 Err(Fault) => {
                     return Ok(HookVerdict::Refuse(
@@ -392,10 +682,7 @@ impl ToolService {
     }
     async fn AskSessionHooks(&self, Session: &SessionView, Event: HookEvent) -> Result<()> {
         let Loaded = self.Hooks.Current();
-        let mut Hooks = Loaded
-            .Applicable(&Event, &Session.WorkspaceId, None)
-            .peekable();
-        if Hooks.peek().is_none() {
+        if !Loaded.Views.iter().any(|View| View.Event == Event) {
             return Ok(());
         }
         let Context = SessionContext {
@@ -425,9 +712,10 @@ impl ToolService {
             Continuations: None,
             State: Some(Session.State.clone()),
             Workspace: None,
+            Recent: None,
         };
         let Deadline = tokio::time::Instant::now() + SessionHooks;
-        for View in Hooks {
+        for View in Loaded.Applicable(&Event, &Context, None) {
             let Asked =
                 tokio::time::timeout_at(Deadline, self.Hooks.Ask(&Loaded, View, &Context, &Input))
                     .await;

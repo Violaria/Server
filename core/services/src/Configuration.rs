@@ -306,7 +306,7 @@ impl ConfigurationService {
                     }
                 }
             }
-            "Hooks" => self.Hooks.Validate(&Decode(Body)?)?,
+            "Hooks" => self.Hooks.Validate(&Decode(Body)?).await?,
             "Skills" => ArmillaryServerPorts::Skills::ValidateDefinition(&Decode(Body)?)?,
             "Workflows" => {
                 self.Workflows.Registry.Validate(&Decode(Body)?, None)?;
@@ -798,7 +798,11 @@ impl ConfigurationService {
     }
     /// The hooks follow a configuration of `kind` that was published or deleted.
     pub(crate) async fn FollowConfig(&self, Kind: &str) -> Result<()> {
-        if Kind == "Hooks" {
+        // A check resolves its decision binding when the hooks are read.
+        if matches!(
+            Kind,
+            "Hooks" | "CapabilityBindings" | "Capabilities" | "Instances"
+        ) {
             self.Hooks.Reload().await?;
         }
         Ok(())

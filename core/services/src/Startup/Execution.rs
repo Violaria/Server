@@ -49,7 +49,9 @@ impl Dependencies {
         RegisterNoteDrivers(&mut Additional, &Notes, &Driver);
         let (Capabilities, Comfy) = CapabilityRouting::Assemble(&Driver, Store, Additional)?;
         let (Tools, Mcp) = ConfigureTools(Config, Store)?;
-        let Hooks = Arc::new(Hooks::Hooks::Open(Config, Tools.clone(), Store.clone()).await?);
+        let Hooks = Arc::new(
+            Hooks::Hooks::Open(Config, Tools.clone(), Store.clone(), Capabilities.clone()).await?,
+        );
         let Identity = Arc::new(IdentityService::New(
             Store.clone(),
             Tools.Workspaces.keys().cloned(),

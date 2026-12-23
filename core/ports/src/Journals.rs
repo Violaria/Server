@@ -48,6 +48,10 @@ pub trait ContextJournal: TranscriptJournal + InferenceJournal {
     async fn SourceMemoryContext(&self) -> Result<Option<SourceMemoryContext>> {
         Ok(None)
     }
+    /// The earlier Runs of the Session whose frames later requests keep.
+    async fn EarlierRuns(&self) -> Result<Vec<EarlierRun>> {
+        Ok(vec![])
+    }
     async fn FreezeSourceMemory(
         &self,
         Context: &SourceMemoryContext,

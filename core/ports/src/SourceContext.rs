@@ -503,6 +503,21 @@ pub fn Framed(mut Messages: Vec<Message>, Start: &RunStart, Frames: Vec<Message>
     Messages.splice(At..At, Frames);
     Messages
 }
+/// `messages` with each frame of an earlier Run before that Run's first
+/// message. A Run whose first message the projection no longer holds keeps no frame.
+pub fn Carried(Messages: Vec<Message>, Earlier: &[(String, Message)]) -> Vec<Message> {
+    if Earlier.is_empty() {
+        return Messages;
+    }
+    let mut Carried = Vec::with_capacity(Messages.len() + Earlier.len());
+    for Message in Messages {
+        if let Some((_, Frame)) = Earlier.iter().find(|(Start, _)| *Start == Message.Id) {
+            Carried.push(Frame.clone());
+        }
+        Carried.push(Message);
+    }
+    Carried
+}
 /// The one rule that projects a conversation onto its context window.
 ///
 /// Contract: the result is, in source order, every message of each retained
@@ -618,6 +633,44 @@ impl Runtime {
             }
         }
     }
+    /// The frames of the Session's earlier Runs, each rendered from its own
+    /// frozen selection under current authorization: unchanged evidence renders
+    /// the same text, so the conversation before the current Run stays the same.
+    /// Contributions end with their Run, and a frame that no longer renders is left out.
+    async fn EarlierFrames(
+        &self,
+        Context: &SessionContext,
+        Journal: &dyn ContextJournal,
+    ) -> Result<Vec<(String, Message)>> {
+        let mut Frames = vec![];
+        for Run in Journal.EarlierRuns().await? {
+            let mut Snapshot = Run.Snapshot;
+            Snapshot.SourceMemoryContributions = None;
+            if let Some(Frozen) = &mut Snapshot.SourceMemoryContext {
+                Frozen.Contributions = None;
+            }
+            let Earlier = SessionContext {
+                RunId: Run.RunId,
+                Snapshot,
+                ..Context.clone()
+            };
+            let Rendered = async {
+                let Evidence = self
+                    .Tools
+                    .SourceMemoryEvidence(&Earlier)
+                    .await?
+                    .ok_or_else(|| MemoryQueryInvalid("Earlier Run has no evidence"))?;
+                Frame(&Evidence, &Earlier.Snapshot)
+            }
+            .await;
+            match Rendered {
+                Ok(Frame) => Frames.push((Run.Start, Frame)),
+                Err(Error) if Context.Control.Cancel.is_cancelled() => return Err(Error),
+                Err(_) => {}
+            }
+        }
+        Ok(Frames)
+    }
     pub async fn RequestMessages(
         &self,
         Context: &SessionContext,
@@ -637,8 +690,13 @@ impl Runtime {
             .ok_or_else(|| MemoryQueryInvalid("Source context provider returned no evidence"))?;
         let Frame = Frame(&Evidence, &Context.Snapshot)?;
         let Frames: Vec<Message> = vec![Frame.clone()];
-        let Project =
-            |Messages: &[Message]| Framed(Skills::ModelMessages(Messages), &Start, Frames.clone());
+        let Earlier = self.EarlierFrames(Context, Journal).await?;
+        let Project = |Messages: &[Message]| {
+            Carried(
+                Framed(Skills::ModelMessages(Messages), &Start, Frames.clone()),
+                &Earlier,
+            )
+        };
         let mut Selected = Source.to_vec();
         let mut Messages = Project(&Selected);
         let Full = self
@@ -673,7 +731,7 @@ impl Runtime {
         if RequireFit {
             crate::Context::RequireFit(&Measurement)?;
         }
-        Journal.Emit("Extension.SourceMemory.Projection",json!({"RunId":Context.RunId,"QueryIds":Evidence.Context.Recalls.iter().filter_map(|Recall|Recall.QueryId.clone()).collect::<Vec<_>>(),"SelectedMessageIds":Selected.iter().map(|Message|&Message.Id).collect::<Vec<_>>(),"OmittedMessages":Source.len()-Selected.len(),"WithheldEvidence":Evidence.Withheld,"EvidenceBytes":Frame.Blocks[0].Text.as_ref().expect("frame text").len(),"Measurement":Measurement})).await?;
+        Journal.Emit("Extension.SourceMemory.Projection",json!({"RunId":Context.RunId,"QueryIds":Evidence.Context.Recalls.iter().filter_map(|Recall|Recall.QueryId.clone()).collect::<Vec<_>>(),"SelectedMessageIds":Selected.iter().map(|Message|&Message.Id).collect::<Vec<_>>(),"OmittedMessages":Source.len()-Selected.len(),"WithheldEvidence":Evidence.Withheld,"EvidenceBytes":Frame.Blocks[0].Text.as_ref().expect("frame text").len(),"EarlierFrames":Earlier.len(),"Measurement":Measurement})).await?;
         Ok(Messages)
     }
 }
