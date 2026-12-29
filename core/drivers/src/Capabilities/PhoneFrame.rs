@@ -47,6 +47,35 @@ impl PhoneFrame {
         })
     }
 
+    pub fn Screen(Session: &str, Id: String, Frame: &str) -> Result<Self> {
+        use image::{ImageFormat, ImageReader, codecs::jpeg::JpegEncoder};
+        let Raw = STANDARD.decode(Frame).map_err(|_| Denied())?;
+        let (W, H) = ImageReader::with_format(std::io::Cursor::new(&Raw), ImageFormat::Jpeg)
+            .into_dimensions()
+            .map_err(|_| Denied())?;
+        if W == 0 || H == 0 || W > 2048 || H > 2048 || Raw.len() > 524288 {
+            return Err(Denied());
+        }
+        let Image =
+            image::load_from_memory_with_format(&Raw, ImageFormat::Jpeg).map_err(|_| Denied())?;
+        let mut Bytes = Vec::new();
+        JpegEncoder::new_with_quality(&mut Bytes, 90)
+            .encode_image(&Image)
+            .map_err(|_| Denied())?;
+        Ok(Self {
+            Source: ArtifactRef {
+                Id,
+                Owner: SessionArtifacts(Session),
+                Sha256: Digest(&Bytes),
+                Size: Bytes.len().to_string(),
+                MediaType: "image/jpeg".into(),
+                Metadata: json!({"Kind":"ImageAttachment","PhoneScreen":true}),
+            },
+            Until: Instant::now() + Duration::from_secs(5),
+            Bytes: Mutex::new(Some(Bytes)),
+        })
+    }
+
     fn Check(&self, Session: &str, Id: &str) -> Result<()> {
         if self.Source.Owner.Id != Session || self.Source.Id != Id || Instant::now() >= self.Until {
             return Err(Denied());
@@ -102,6 +131,22 @@ pub(super) fn Classification(Text: &str, Usage: &Value) -> Result<CapabilityOutp
         return Err(InvalidOutput("Invalid button classification"));
     }
     let Data = json!({"Label":Label,"Untrusted":true});
+    Filtered(Data, Usage)
+}
+
+pub(super) fn Location(Text: &str, Usage: &Value) -> Result<CapabilityOutput> {
+    let Text = Text.trim();
+    if Text == "null" {
+        return Filtered(json!({"Point":null,"Untrusted":true}), Usage);
+    }
+    let [X, Y] = serde_json::from_str::<[u64; 2]>(Text)
+        .map_err(|_| InvalidOutput("Invalid visual point"))?;
+    if X > 1000 || Y > 1000 {
+        return Err(InvalidOutput("Visual point out of range"));
+    }
+    Filtered(json!({"Point":{"X":X,"Y":Y},"Untrusted":true}), Usage)
+}
+fn Filtered(Data: Value, Usage: &Value) -> Result<CapabilityOutput> {
     let mut Counts = json!({});
     for Key in ["prompt_tokens", "completion_tokens", "total_tokens"] {
         if let Some(N) = Usage[Key].as_u64() {
@@ -116,9 +161,42 @@ pub(super) fn Classification(Text: &str, Usage: &Value) -> Result<CapabilityOutp
     })
 }
 
+// Keep the normal Vision.Describe contract. Only filtered coordinates or
+// a classification can enter Text. The image URI is never part of Source.
+pub(super) fn Describe(mut Output: CapabilityOutput, Source: &Value) -> CapabilityOutput {
+    Output.Data = json!({"Text":Output.Data.to_string(),"Source":{
+        "ArtifactId":Source["ArtifactId"],"Sha256":Source["Sha256"]}});
+    Output
+}
+
 #[cfg(test)]
 mod Tests {
     use super::*;
+    #[test]
+    fn PrivateResultsUseTheDescribeEnvelope() {
+        let Source = json!({"ArtifactId":"frame","Sha256":"a".repeat(64),"Uri":"private"});
+        let Output = Describe(Location("[10,20]", &json!({})).unwrap(), &Source);
+        assert_eq!(
+            Output.Data["Source"],
+            json!({"ArtifactId":"frame","Sha256":"a".repeat(64)})
+        );
+        let Text: Value = serde_json::from_str(Output.Data["Text"].as_str().unwrap()).unwrap();
+        assert_eq!(Text, Output.Summary);
+        assert_eq!(Text["Point"], json!({"X":10,"Y":20}));
+    }
+    #[test]
+    fn OnlyBoundedCoordinatesLeaveVision() {
+        for Text in ["[1001,1]", "[-1,1]", "[1,1] extra", "[0,0,1,1]", "[1.5,2]"] {
+            assert!(Location(Text, &json!({})).is_err());
+        }
+        assert_eq!(
+            Location("[42, 500]", &json!({"other":"private"}))
+                .unwrap()
+                .Data["Point"],
+            json!({"X":42,"Y":500})
+        );
+        assert!(Location("null", &json!({})).unwrap().Data["Point"].is_null());
+    }
     #[tokio::test]
     async fn SessionBoundSingleRead() {
         let Create =

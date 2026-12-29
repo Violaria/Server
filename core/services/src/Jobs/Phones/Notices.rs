@@ -183,7 +183,7 @@ impl JobManager {
         for Change in Batch {
             if !Allowed.contains_key(&Change.Tool) {
                 let Phones = self
-                    .AuthorizedPhones(Context, &Change.Tool, Interest::CheckOnly)
+                    .AuthorizedPhones(Context, &Change.Tool, Interest::CheckOnly, false)
                     .await?;
                 Allowed.insert(Change.Tool.clone(), Phones);
             }

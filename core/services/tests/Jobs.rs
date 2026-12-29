@@ -69,6 +69,7 @@ fn Config() -> JobConfig {
         ListDevicesDescription: None,
         ListPhonesDescription: None,
         PhoneDescriptions: Default::default(),
+        PhoneReadouts: Vec::new(),
         Terminal: None,
         MaxActivePerSession: 4,
         MaxRunningPerSession: None,

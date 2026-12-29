@@ -3,6 +3,9 @@ use super::*;
 impl Store {
     /// Scan uses a supplied clock for deterministic scheduling and restart tests.
     pub async fn TickCrons(&self, Now: u64) -> Result<()> {
+        self.TickScopedCrons(Now, None).await
+    }
+    pub async fn TickScopedCrons(&self, Now: u64, Allowed: Option<&[String]>) -> Result<()> {
         let Now = i64::try_from(Now)
             .map_err(|_| Fault::New("Cron.Time", "Timestamp exceeds storage bounds"))?;
         let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
@@ -18,7 +21,7 @@ impl Store {
             StateEvent(&mut Transaction, &Session, &Id, "Expired").await?;
         }
         // Exclude busy owners before LIMIT so they cannot starve other Sessions.
-        let Rows=sqlx::query("SELECT c.* FROM SessionCrons c JOIN Sessions s ON s.Id=c.SessionId WHERE c.State='Scheduled' AND c.NextMs<=? AND s.State='Active' AND NOT EXISTS(SELECT 1 FROM Folders f WHERE f.Id=s.WorkspaceId AND f.Unmounted=1) AND NOT EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=s.Id AND r.State IN ('Queued','Running','AwaitingPermission')) AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) AND NOT EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending' AND json_extract(i.Source,'$.TaskId')=c.Id) AND (SELECT COUNT(*) FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending')<100 ORDER BY c.NextMs,c.Ordinal LIMIT 100")
+        let Rows=sqlx::query("SELECT c.*,json_extract(s.Snapshot,'$.Recipe.Id') AS TimerRecipe FROM SessionCrons c JOIN Sessions s ON s.Id=c.SessionId WHERE c.State='Scheduled' AND c.NextMs<=? AND s.State='Active' AND NOT EXISTS(SELECT 1 FROM Folders f WHERE f.Id=s.WorkspaceId AND f.Unmounted=1) AND NOT EXISTS(SELECT 1 FROM Runs r WHERE r.SessionId=s.Id AND r.State IN ('Queued','Running','AwaitingPermission')) AND NOT EXISTS(SELECT 1 FROM InputQueueBlocks b WHERE b.SessionId=s.Id) AND NOT EXISTS(SELECT 1 FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending' AND json_extract(i.Source,'$.TaskId')=c.Id) AND (SELECT COUNT(*) FROM SessionInputs i WHERE i.SessionId=s.Id AND i.State='Pending')<100 ORDER BY c.NextMs,c.Ordinal LIMIT 100")
             .bind(Now).fetch_all(&mut **Transaction).await.map_err(Database)?;
         for Row in Rows {
             let (Id, Session): (String, String) = (Row.get("Id"), Row.get("SessionId"));
@@ -26,6 +29,17 @@ impl Store {
             // blocked with that fault and the remaining tasks still fire.
             let Blocked = match RowView(&Row) {
                 Err(Unreadable) => Unreadable,
+                Ok(_)
+                    if Allowed.is_some_and(|Ids| {
+                        !Row.try_get::<String, _>("TimerRecipe")
+                            .is_ok_and(|Id| Ids.contains(&Id))
+                    }) =>
+                {
+                    Fault::New(
+                        "Cron.Unavailable",
+                        "Timed wakeups are disabled for this Recipe",
+                    )
+                }
                 Ok(Task) => match FireTransaction(&mut Transaction, &Task, Now as u64).await {
                     Ok(()) => continue,
                     Err(Error) if Error.Code == "Input.Capacity" => continue,

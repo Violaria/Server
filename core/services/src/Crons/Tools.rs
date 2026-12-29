@@ -190,6 +190,14 @@ impl CronTools {
             .await?;
         Ok(json!({"MessageId":Message.Id,"Session":Recipient,"State":Message.State}))
     }
+    fn RequireTimer(&self, Context: &SessionContext, Call: &ToolCall) -> Result<()> {
+        if Call.Name == "CronCreate"
+            && let Some(Config) = &self.Config
+        {
+            Config.RequireTimer(&Context.Snapshot.Recipe.Id)?;
+        }
+        Ok(())
+    }
     fn ValidateCron(&self, Call: &ToolCall) -> Result<ToolSpec> {
         let Spec = self
             .Specifications()
@@ -227,6 +235,7 @@ impl ToolHost for CronTools {
     }
     fn ValidateFor(&self, Context: &SessionContext, Call: &ToolCall) -> Result<ToolSpec> {
         if self.Owns(&Call.Name) {
+            self.RequireTimer(Context, Call)?;
             self.ValidateCron(Call)
         } else {
             self.Inner.ValidateFor(Context, Call)
@@ -238,6 +247,7 @@ impl ToolHost for CronTools {
         Call: &ToolCall,
     ) -> Result<Option<ToolPreview>> {
         if self.Owns(&Call.Name) {
+            self.RequireTimer(Context, Call)?;
             self.ValidateCron(Call)?;
             Ok(None)
         } else {
@@ -274,6 +284,7 @@ impl ToolHost for CronTools {
         if !self.Owns(&Call.Name) {
             return self.Inner.Invoke(Context, Call, Events).await;
         }
+        self.RequireTimer(Context, Call)?;
         self.ValidateCron(Call)?;
         if Context.Control.Cancel.is_cancelled() {
             return Err(Fault::New(

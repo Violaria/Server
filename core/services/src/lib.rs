@@ -101,7 +101,7 @@ mod Workflows;
 pub use ArmillaryStore::{Subscription, Topic};
 pub use Config::HostConfig;
 pub use Config::WorktreesConfig;
-pub use Jobs::{JobConfig, JobManager};
+pub use Jobs::{JobConfig, JobManager, PhoneReadoutGrant};
 pub use Triggers::TriggerConfig;
 pub use WakeTimers::Intervals;
 

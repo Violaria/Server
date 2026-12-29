@@ -2,10 +2,13 @@
 //! against its own registration, connection, deadline and physical lock.
 use super::*;
 mod Notices;
+mod Readouts;
+mod Targets;
 use crate::MobileChannel::{Outcome, Send};
 use ArmillaryServerPorts::{StableJson, ToolAttributePolicy};
 pub(crate) use Notices::Changes;
 pub(super) use Notices::Interest;
+pub use Readouts::PhoneReadoutGrant;
 
 pub(super) fn Action(Name: &str) -> Option<PhoneAction> {
     Some(match Name {
@@ -38,6 +41,7 @@ pub(crate) fn VerifiedWrite(Content: &Value) -> bool {
         && Content["Applied"] == true
         && Content.get("Observation").is_none()
         && Content.get("Pixels").is_none()
+        && Content.get("Frame").is_none()
 }
 
 // Only a short operator-defined identifier may accompany the opaque reference.
@@ -58,7 +62,18 @@ pub(super) fn Specs(Descriptions: &BTreeMap<String, String>) -> Vec<ToolSpec> {
         .iter()
         .map(|(Name, Description)| {
             let Read = Action(Name).as_ref().is_some_and(ReadOnly);
-            let Input = Schema["$defs"][format!("{Name}Input")].clone();
+            // Each tool is a stand-alone schema with no protocol root.
+            // Inline the two nested types before computing its snapshot digest.
+            let Definitions = &Schema["$defs"];
+            let mut Input = Definitions[format!("{Name}Input")].clone();
+            if let Some(Gesture) = Input["properties"].get_mut("Gesture") {
+                let mut Shape = Definitions["PhoneGesture"].clone();
+                Shape["description"] = Gesture["description"].clone();
+                for Key in ["Point", "End"] {
+                    Shape["properties"][Key] = Definitions["PhonePoint"].clone();
+                }
+                *Gesture = Shape;
+            }
             ToolSpec {
                 Freeform: None,
                 Name: Name.clone(),
@@ -105,7 +120,7 @@ fn Unknown() -> Fault {
     Fault::New("Tool.EffectUnknown", "Phone delivery is unconfirmed")
 }
 
-type Slot = Arc<Mutex<Option<(String, PhoneDispatch)>>>;
+type Slot = Arc<Mutex<Option<Targets::Lease>>>;
 pub(super) struct Manager {
     Channel: Store,
     Runs: Mutex<BTreeMap<(String, String), BTreeMap<String, Slot>>>,
@@ -161,10 +176,21 @@ impl Manager {
                 return Err(if Write { Unknown() } else { Offline() });
             }
             return Err(match Error.Code.as_str() {
+                "Phone.Verification" => Fault::New(
+                    "Phone.Protected",
+                    "Device paused for verification. Stop and retain the task step without recording private data. After the operator returns control, observe the current result before continuing. Never repeat a previous action automatically.",
+                ),
+                "Phone.Loading" => Fault::New(
+                    "Phone.Busy",
+                    "Page loading. No input was sent. Wait and observe again before deciding the next step. Do not retry the action.",
+                ),
                 "Phone.Busy" => Fault::New("Phone.Busy", "Phone is in use"),
                 "Phone.Stale" => Stale(),
                 "Phone.Denied" => Denied(),
-                "Phone.Protected" => Fault::New("Phone.Protected", "Phone requires human control"),
+                "Phone.Protected" => Fault::New(
+                    "Phone.Protected",
+                    "Phone requires human control. Stop. After return, observe first and do not replay the last action.",
+                ),
                 "Phone.Offline" | "Workspace.Offline" => Offline(),
                 "Phone.Invalid" => Invalid(),
                 _ => Unknown(),
@@ -247,11 +273,14 @@ impl JobManager {
         if Package != "org.armillary.fixture" && Business(&Action) {
             return Err(Denied());
         }
+        let Visual =
+            Call.Arguments.get("Locate").is_some() || Call.Arguments.get("Gesture").is_some();
         let (Device, View, Revision) = self
             .AuthorizedPhones(
                 Context,
                 &Call.Name,
                 Interest::Target(Phone, Package, &Action),
+                Visual,
             )
             .await?
             .into_iter()
@@ -299,22 +328,27 @@ impl JobManager {
         }
         let ConnectionId = Report.ConnectionId.ok_or_else(Offline)?;
         let Owner = StableJson::Digest(&(&Context.SessionId, &Context.RunId));
-        Ok((
-            Device,
-            PhoneDispatch {
-                BindingRevision: Revision,
-                PhoneId: Phone.into(),
-                ConnectionId,
-                Owner,
-                Registration: Report.Registration,
-                Phase: "Acquire".into(),
-                Generation: None,
-                DeadlineMs: 0,
-                Package: Package.into(),
-                Action,
-                Operation: None,
-            },
-        ))
+        let Request = PhoneDispatch {
+            BindingRevision: Revision,
+            PhoneId: Phone.into(),
+            ConnectionId,
+            Owner,
+            Registration: Report.Registration,
+            Phase: "Acquire".into(),
+            Generation: None,
+            DeadlineMs: 0,
+            Package: Package.into(),
+            Action,
+            Operation: None,
+        };
+        if Visual
+            && !self.Config.PhoneReadouts.iter().any(|G| {
+                G.Visual && G.Matches(&Request, &Context.Snapshot.Recipe.Id, &Context.WorkspaceId)
+            })
+        {
+            return Err(Denied());
+        }
+        Ok((Device, Request))
     }
 
     pub(super) async fn PhoneTool(
@@ -361,7 +395,7 @@ impl JobManager {
             .try_lock()
             .map_err(|_| Fault::New("Phone.Busy", "Phone request already running"))?;
         let Cancel = &Context.Control.Cancel;
-        if let Some((_, Prior)) = Held.as_ref()
+        if let Some(Targets::Lease { Request: Prior, .. }) = Held.as_ref()
             && (Prior.BindingRevision != Request.BindingRevision
                 || Prior.ConnectionId != Request.ConnectionId)
         {
@@ -373,7 +407,7 @@ impl JobManager {
                 return Err(Stale());
             }
         }
-        if let Some((_, Prior)) = Held.as_ref() {
+        if let Some(Targets::Lease { Request: Prior, .. }) = Held.as_ref() {
             Request.Phase = "Renew".into();
             Request.Generation = Prior.Generation;
         } else if !matches!(Request.Action, PhoneAction::Observe | PhoneAction::Launch) {
@@ -398,7 +432,18 @@ impl JobManager {
             return Err(Stale());
         }
         Request.Generation = Some(Control.Generation);
-        *Held = Some((Device.clone(), Request.clone()));
+        // Translate an opaque reference before the second authorization check.
+        // A target acquired through visual access must retain that grant at dispatch.
+        let Resolved = Held
+            .as_mut()
+            .map(|Lease| Lease.Resolve(Call, &Request))
+            .transpose()?;
+        let Call = Resolved.as_ref().unwrap_or(Call);
+        *Held = Some(Targets::Lease {
+            Device: Device.clone(),
+            Request: Request.clone(),
+            Target: None,
+        });
         let Caller = self.Store.RunDispatchCaller(&Context.RunId).await?;
         self.Store.ConfirmLease(Caller.Owner(), &Request).await?;
         let (_, Current) = self.CheckPhone(Context, Call).await?;
@@ -451,6 +496,10 @@ impl JobManager {
         let Reply = Sent?;
         ValidateDocument("PhoneExecution", &Reply).map_err(|_| Unknown())?;
         let Answer: PhoneExecution = serde_json::from_value(Reply).map_err(|_| Unknown())?;
+        let Locate = Call.Arguments["Locate"].as_str();
+        if Answer.Frame.is_some() != Locate.is_some() {
+            return Err(Invalid());
+        }
         if Request.Action == PhoneAction::Screenshot {
             if Answer.Applied || !Answer.Verified || Answer.Observation.is_some() {
                 return Err(Invalid());
@@ -463,7 +512,7 @@ impl JobManager {
             {
                 return Err(Stale());
             }
-            return Box::pin(Capabilities.ReadPhone(Context, Call, Events, Pixels)).await;
+            return Box::pin(Capabilities.ReadPhone(Context, Call, Events, Pixels, None)).await;
         }
         if Answer.Pixels.is_some() {
             return Err(Invalid());
@@ -479,10 +528,69 @@ impl JobManager {
             {
                 return Err(Stale());
             }
-            // Never forward the raw UI, device-provided text or private lease fields.
+            if let Some(Frame) = Answer.Frame {
+                if !Observation.Elements.is_empty() {
+                    return Err(Invalid());
+                }
+                let Verify = async || -> Result<()> {
+                    let (Node, Live) = self.CheckPhone(Context, Call).await?;
+                    if Node != Device
+                        || Live.BindingRevision != Request.BindingRevision
+                        || Live.ConnectionId != Request.ConnectionId
+                        || Live.Registration != Request.Registration
+                    {
+                        return Err(Stale());
+                    }
+                    Ok(())
+                };
+                Verify().await?;
+                let Point = if let Some(Point) = Answer.ControlPoint {
+                    Some(Point)
+                } else {
+                    let Reply =
+                        Box::pin(Capabilities.ReadPhone(Context, Call, Events, &Frame, Locate))
+                            .await?;
+                    serde_json::from_value(Reply["Point"].clone()).map_err(|_| Invalid())?
+                };
+                Verify().await?;
+                let Target = Targets::Target::New(Observation.ObservationId, Point);
+                let Reply = Target.Describe(&Request.PhoneId, &Request.Package);
+                Held.as_mut().ok_or_else(Stale)?.Target = Some(Target);
+                return Ok(Reply);
+            }
+            let mut Values = Vec::new();
+            if Observation
+                .Elements
+                .iter()
+                .any(|E| E.Role.starts_with("Readout."))
+            {
+                let (Node, Live) = self.CheckPhone(Context, Call).await?;
+                if Node != Device
+                    || Live.BindingRevision != Request.BindingRevision
+                    || Live.ConnectionId != Request.ConnectionId
+                    || Live.Registration != Request.Registration
+                {
+                    return Err(Stale());
+                }
+                for Element in &Observation.Elements {
+                    if let Some(Value) = self
+                        .Config
+                        .PhoneReadouts
+                        .iter()
+                        .filter(|G| {
+                            G.Matches(&Request, &Context.Snapshot.Recipe.Id, &Context.WorkspaceId)
+                        })
+                        .find_map(|G| G.Project(Element))
+                    {
+                        Values.push(Value);
+                    }
+                }
+            }
+            // Public values have no operation reference. Only static aliases accompany controls.
             let Elements: Vec<_> = Observation
                 .Elements
                 .into_iter()
+                .filter(|Element| !Element.Role.starts_with("Readout."))
                 .map(|Element| {
                     let Role = match Element.Role.as_str() {
                         "Button" | "Field" | "List" | "Text" | "OpenChat" | "SendMessage"
@@ -496,9 +604,11 @@ impl JobManager {
                     Item
                 })
                 .collect();
-            return Ok(
-                json!({"Untrusted":true,"PhoneId":Request.PhoneId,"Package":Request.Package,"ObservationId":Observation.ObservationId,"Elements":Elements}),
-            );
+            let mut Output = json!({"Untrusted":true,"PhoneId":Request.PhoneId,"Package":Request.Package,"ObservationId":Observation.ObservationId,"Elements":Elements});
+            if !Values.is_empty() {
+                Output["Readouts"] = json!(Values);
+            }
+            return Ok(Output);
         }
         if !Answer.Applied || !Answer.Verified || Answer.Observation.is_some() {
             return Err(Unknown());
@@ -521,7 +631,12 @@ impl JobManager {
         let Release = futures_util::future::join_all(Slots.into_values().map(|Slot| {
             let Cancel = &Cancel;
             async move {
-                if let Some((Device, mut Request)) = Slot.lock().await.take() {
+                if let Some(Targets::Lease {
+                    Device,
+                    mut Request,
+                    ..
+                }) = Slot.lock().await.take()
+                {
                     Request.Phase = "Release".into();
                     if Manager.Send(&Device, Cancel, &Request, None).await.is_ok()
                         && self.Store.ReleasePhoneLease(&Request).await.is_err()
@@ -544,6 +659,29 @@ impl JobManager {
 mod Tests {
     use super::*;
 
+    #[test]
+    fn GestureSchemasAreValidOutsideTheProtocolDocument() {
+        for (Name, Gesture) in [
+            ("PhoneTap", json!({"Point":{"X":123,"Y":234}})),
+            (
+                "PhoneSwipe",
+                json!({"Point":{"X":123,"Y":234},"End":{"X":222,"Y":333}}),
+            ),
+            (
+                "PhoneInput",
+                json!({"Point":{"X":123,"Y":234},"Text":"example"}),
+            ),
+        ] {
+            let Tools = Specs(&BTreeMap::from([(Name.to_string(), "example".to_string())]));
+            let Schema = &Tools[0].InputSchema;
+            assert!(!Schema.to_string().contains("$ref"));
+            let Validator = jsonschema::validator_for(Schema).unwrap();
+            let mut Args = json!({"PhoneId":"a".repeat(64),"Package":"example.app","ObservationId":"12345678-1234-4123-8123-1234567890ab","Gesture":Gesture});
+            assert!(Validator.is_valid(&Args));
+            Args["Gesture"]["Point"]["X"] = json!(1001);
+            assert!(!Validator.is_valid(&Args));
+        }
+    }
     #[test]
     fn OnlyBoundedIdentifiersAreExposedAsControlAliases() {
         assert!(SafeAlias("WorldClock"));

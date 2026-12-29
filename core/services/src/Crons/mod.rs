@@ -6,9 +6,25 @@ pub(crate) use Tools::CronTools;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionCronConfig {
+    /// Exact Recipe IDs for both Session and service timers. An omitted list preserves existing installations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub AllowedRecipes: Option<Vec<String>>,
     pub Descriptions: BTreeMap<String, String>,
 }
 impl SessionCronConfig {
+    pub(super) fn RequireTimer(&self, Recipe: &str) -> Result<()> {
+        if self
+            .AllowedRecipes
+            .as_ref()
+            .is_some_and(|Ids| !Ids.iter().any(|Id| Id == Recipe))
+        {
+            return Err(Fault::New(
+                "Cron.Unavailable",
+                "Timed wakeups are disabled for this Recipe",
+            ));
+        }
+        Ok(())
+    }
     pub fn Validate(&self) -> Result<()> {
         let Names = ["CronCreate", "CronList", "CronDelete"];
         if self.Descriptions.len() != 3
@@ -50,7 +66,7 @@ impl ServerCore {
         Key: &str,
         Request: SessionCronRequest,
     ) -> Result<SessionCronView> {
-        self.Identity.Reach(Caller, Session).await?;
+        let Owner = self.Identity.Reach(Caller, Session).await?;
         if Key.starts_with("tool:") {
             return Err(Fault::New(
                 "Idempotency.Reserved",
@@ -64,12 +80,11 @@ impl ServerCore {
         if let Some(View) = self.Store.LookupCron(Session, Key, &Request).await? {
             return Ok(View);
         }
-        if self.Config.SessionCron.is_none() {
-            return Err(Fault::New(
-                "Cron.Unavailable",
-                "Session Cron tools are not configured",
-            ));
-        }
+        self.Config
+            .SessionCron
+            .as_ref()
+            .ok_or_else(|| Fault::New("Cron.Unavailable", "Session Cron tools are not configured"))?
+            .RequireTimer(&Owner.Recipe.Id)?;
         self.Store
             .CreateCronFrom(Session, Key, &Request, NowMs()?, None, Some(Caller))
             .await
@@ -90,7 +105,12 @@ impl ServerCore {
         Task: &str,
         Request: SessionCronDecision,
     ) -> Result<SessionCronView> {
-        self.Identity.Reach(Caller, Session).await?;
+        let Owner = self.Identity.Reach(Caller, Session).await?;
+        if Request.Action == "Run"
+            && let Some(Config) = &self.Config.SessionCron
+        {
+            Config.RequireTimer(&Owner.Recipe.Id)?;
+        }
         self.Store
             .DecideCron(Session, Task, &Request, NowMs()?)
             .await
@@ -107,13 +127,32 @@ impl ServerCore {
     }
 }
 
-pub(super) struct SessionCrons(pub(super) Store);
+pub(super) struct SessionCrons(pub(super) Store, pub(super) Option<Vec<String>>);
 #[async_trait::async_trait]
 impl ArmillaryServerPorts::Orchestration::BackgroundService for SessionCrons {
     async fn Wake(&self, Shutdown: CancellationToken) -> Result<()> {
         if Shutdown.is_cancelled() {
             return Ok(());
         }
-        self.0.TickCrons(NowMs()?).await
+        self.0.TickScopedCrons(NowMs()?, self.1.as_deref()).await
+    }
+}
+
+#[cfg(test)]
+mod Tests {
+    use super::*;
+    #[test]
+    fn TimerGrantsAreExactAndOptional() {
+        let mut Policy = SessionCronConfig {
+            Descriptions: BTreeMap::new(),
+            AllowedRecipes: None,
+        };
+        assert!(Policy.RequireTimer("Other").is_ok());
+        Policy.AllowedRecipes = Some(vec!["Butler".into()]);
+        assert!(Policy.RequireTimer("Butler").is_ok());
+        assert!(Policy.RequireTimer("Butler@Branch").is_err());
+        assert!(Policy.RequireTimer("Other").is_err());
+        Policy.AllowedRecipes = Some(vec![]);
+        assert!(Policy.RequireTimer("Butler").is_err());
     }
 }

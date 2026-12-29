@@ -76,11 +76,14 @@ impl Pending {
         Config.Validate()?;
         let Research = Arc::new(Research::Research::New(&Config, SearchProviders)?);
         let Directory = DataDirectory::Open(&Config.DataDir).await?;
-        if Config.SessionCron.is_some() {
+        if let Some(Timers) = &Config.SessionCron {
             Executors.Schedule.SessionCrons(
                 &mut Background,
                 WakeTimers::Period(Config.Intervals.SessionCronMs),
-                Arc::new(Crons::SessionCrons(Directory.Store.clone())),
+                Arc::new(Crons::SessionCrons(
+                    Directory.Store.clone(),
+                    Timers.AllowedRecipes.clone(),
+                )),
             )?;
         }
         let HostId = Directory::PersistentId(&Config.DataDir).await?;

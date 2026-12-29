@@ -256,6 +256,7 @@ impl Fixture {
         let mut Config = Config::Initial().unwrap();
         if Crons {
             Config.Host.SessionCron = Some(ArmillaryServerCore::SessionCronConfig {
+                AllowedRecipes: None,
                 Descriptions: ["CronCreate", "CronList", "CronDelete"]
                     .map(|Name| (Name.into(), format!("Configured {Name}")))
                     .into(),
@@ -303,6 +304,7 @@ impl Fixture {
                 ListDevicesDescription: None,
                 ListPhonesDescription: None,
                 PhoneDescriptions: Default::default(),
+                PhoneReadouts: Vec::new(),
                 MaxActivePerSession: 4,
                 MaxRunningPerSession: None,
                 MaxRunningPerPrincipal: None,

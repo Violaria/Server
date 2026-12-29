@@ -106,6 +106,11 @@ impl ServerCore {
                 "Trigger execution requires trigger and Session write scopes",
             ));
         }
+        if matches!(Definition.Schedule, TriggerSchedule::Cron(_))
+            && let Some(Config) = &self.Config.SessionCron
+        {
+            Config.RequireTimer(&Definition.Recipe.Id)?;
+        }
         let (RecipeId, _) = self.Store.RecipeNames(&Definition.Recipe.Id).await?;
         Caller.Require(Resource::Recipes, RecipeId, || {
             Fault::New("Recipe.NotFound", "Agent Recipe does not exist")
@@ -133,6 +138,11 @@ impl ServerCore {
             return Ok(Current);
         }
         let Next = if Request.State == "Enabled" {
+            if matches!(Current.Definition.Schedule, TriggerSchedule::Cron(_))
+                && let Some(Config) = &self.Config.SessionCron
+            {
+                Config.RequireTimer(&Current.Definition.Recipe.Id)?;
+            }
             if Current.TimezoneDatabaseVersion != Calendar::TzdbVersion {
                 return Err(Fault::New(
                     "Trigger.TimezoneChanged",

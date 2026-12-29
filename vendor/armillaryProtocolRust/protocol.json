@@ -28103,6 +28103,15 @@
           "enum": [
             "Back"
           ]
+        },
+        "Locate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "Gesture": {
+          "$ref": "#/$defs/PhoneGesture"
         }
       },
       "required": [
@@ -28123,7 +28132,8 @@
             "Reference": false,
             "ContentId": false,
             "Direction": false,
-            "Key": false
+            "Key": false,
+            "Gesture": false
           },
           "required": [
             "Action"
@@ -28138,7 +28148,9 @@
             "Reference": false,
             "ContentId": false,
             "Direction": false,
-            "Key": false
+            "Key": false,
+            "Locate": false,
+            "Gesture": false
           },
           "required": [
             "Action"
@@ -28151,7 +28163,9 @@
             },
             "ContentId": false,
             "Direction": false,
-            "Key": false
+            "Key": false,
+            "Locate": false,
+            "Gesture": false
           },
           "required": [
             "Action",
@@ -28166,12 +28180,36 @@
             },
             "ContentId": false,
             "Direction": false,
-            "Key": false
+            "Key": false,
+            "Locate": false
           },
           "required": [
             "Action",
-            "ObservationId",
-            "Reference"
+            "ObservationId"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "Reference"
+              ],
+              "properties": {
+                "Gesture": false
+              }
+            },
+            {
+              "required": [
+                "Gesture"
+              ],
+              "properties": {
+                "Reference": false,
+                "Gesture": {
+                  "properties": {
+                    "End": false,
+                    "Text": false
+                  }
+                }
+              }
+            }
           ]
         },
         {
@@ -28180,13 +28218,41 @@
               "const": "Input"
             },
             "Direction": false,
-            "Key": false
+            "Key": false,
+            "Locate": false
           },
           "required": [
             "Action",
-            "ObservationId",
-            "Reference",
-            "ContentId"
+            "ObservationId"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "Reference",
+                "ContentId"
+              ],
+              "properties": {
+                "Gesture": false
+              }
+            },
+            {
+              "required": [
+                "Gesture"
+              ],
+              "properties": {
+                "Reference": false,
+                "ContentId": false,
+                "Gesture": {
+                  "required": [
+                    "Text"
+                  ],
+                  "properties": {
+                    "End": false,
+                    "HoldMs": false
+                  }
+                }
+              }
+            }
           ]
         },
         {
@@ -28195,13 +28261,40 @@
               "const": "Swipe"
             },
             "ContentId": false,
-            "Key": false
+            "Key": false,
+            "Locate": false
           },
           "required": [
             "Action",
-            "ObservationId",
-            "Reference",
-            "Direction"
+            "ObservationId"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "Reference",
+                "Direction"
+              ],
+              "properties": {
+                "Gesture": false
+              }
+            },
+            {
+              "required": [
+                "Gesture"
+              ],
+              "properties": {
+                "Reference": false,
+                "Direction": false,
+                "Gesture": {
+                  "required": [
+                    "End"
+                  ],
+                  "properties": {
+                    "Text": false
+                  }
+                }
+              }
+            }
           ]
         },
         {
@@ -28211,7 +28304,9 @@
             },
             "Reference": false,
             "ContentId": false,
-            "Direction": false
+            "Direction": false,
+            "Locate": false,
+            "Gesture": false
           },
           "required": [
             "Action",
@@ -28227,7 +28322,9 @@
             "Reference": false,
             "ContentId": false,
             "Direction": false,
-            "Key": false
+            "Key": false,
+            "Locate": false,
+            "Gesture": false
           },
           "required": [
             "Action",
@@ -28242,7 +28339,9 @@
             "Reference": false,
             "ContentId": false,
             "Direction": false,
-            "Key": false
+            "Key": false,
+            "Locate": false,
+            "Gesture": false
           },
           "required": [
             "Action",
@@ -28257,7 +28356,9 @@
             "Reference": false,
             "ContentId": false,
             "Direction": false,
-            "Key": false
+            "Key": false,
+            "Locate": false,
+            "Gesture": false
           },
           "required": [
             "Action",
@@ -28272,7 +28373,9 @@
             "Reference": false,
             "ContentId": false,
             "Direction": false,
-            "Key": false
+            "Key": false,
+            "Locate": false,
+            "Gesture": false
           },
           "required": [
             "Action",
@@ -28402,6 +28505,15 @@
           "minLength": 10924,
           "maxLength": 10924,
           "pattern": "^[A-Za-z0-9+/]+=$"
+        },
+        "Frame": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 699052,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+        },
+        "ControlPoint": {
+          "$ref": "#/$defs/PhonePoint"
         }
       },
       "required": [
@@ -28431,6 +28543,39 @@
               ]
             }
           }
+        },
+        {
+          "if": {
+            "required": [
+              "Frame"
+            ]
+          },
+          "then": {
+            "required": [
+              "Observation"
+            ],
+            "properties": {
+              "Applied": {
+                "const": false
+              },
+              "Verified": {
+                "const": true
+              },
+              "Pixels": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ControlPoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "Frame"
+            ]
+          }
         }
       ]
     },
@@ -28446,6 +28591,13 @@
           "minLength": 1,
           "maxLength": 192,
           "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "Locate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
+          "description": "Find one visible target. Prefer its exact label. Returns a single-use Reference and a viewport Point when found. Do not include private data."
         }
       },
       "required": [
@@ -28524,15 +28676,42 @@
         "Reference": {
           "type": "string",
           "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Gesture": {
+          "$ref": "#/$defs/PhoneGesture",
+          "description": "Use only with a fresh visual observation. Coordinates are relative to the viewport, 0 to 1000. Never enter secrets."
         }
       },
       "required": [
         "PhoneId",
         "Package",
-        "ObservationId",
-        "Reference"
+        "ObservationId"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "Reference"
+          ],
+          "properties": {
+            "Gesture": false
+          }
+        },
+        {
+          "required": [
+            "Gesture"
+          ],
+          "properties": {
+            "Reference": false,
+            "Gesture": {
+              "properties": {
+                "End": false,
+                "Text": false
+              }
+            }
+          }
+        }
+      ]
     },
     "PhoneInputInput": {
       "type": "object",
@@ -28558,16 +28737,47 @@
         "ContentId": {
           "type": "string",
           "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Gesture": {
+          "$ref": "#/$defs/PhoneGesture",
+          "description": "Use only with a fresh visual observation. Coordinates are relative to the viewport, 0 to 1000. Never enter secrets."
         }
       },
       "required": [
         "PhoneId",
         "Package",
-        "ObservationId",
-        "Reference",
-        "ContentId"
+        "ObservationId"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "Reference",
+            "ContentId"
+          ],
+          "properties": {
+            "Gesture": false
+          }
+        },
+        {
+          "required": [
+            "Gesture"
+          ],
+          "properties": {
+            "Reference": false,
+            "ContentId": false,
+            "Gesture": {
+              "required": [
+                "Text"
+              ],
+              "properties": {
+                "End": false,
+                "HoldMs": false
+              }
+            }
+          }
+        }
+      ]
     },
     "PhoneSwipeInput": {
       "type": "object",
@@ -28598,16 +28808,46 @@
             "Left",
             "Right"
           ]
+        },
+        "Gesture": {
+          "$ref": "#/$defs/PhoneGesture",
+          "description": "Use only with a fresh visual observation. Coordinates are relative to the viewport, 0 to 1000. Never enter secrets."
         }
       },
       "required": [
         "PhoneId",
         "Package",
-        "ObservationId",
-        "Reference",
-        "Direction"
+        "ObservationId"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "Reference",
+            "Direction"
+          ],
+          "properties": {
+            "Gesture": false
+          }
+        },
+        {
+          "required": [
+            "Gesture"
+          ],
+          "properties": {
+            "Reference": false,
+            "Direction": false,
+            "Gesture": {
+              "required": [
+                "End"
+              ],
+              "properties": {
+                "Text": false
+              }
+            }
+          }
+        }
+      ]
     },
     "PhoneKeyInput": {
       "type": "object",
@@ -31243,6 +31483,52 @@
       "required": [
         "Recipe",
         "Signals"
+      ],
+      "additionalProperties": false
+    },
+    "PhonePoint": {
+      "type": "object",
+      "properties": {
+        "X": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "Y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "X",
+        "Y"
+      ],
+      "additionalProperties": false
+    },
+    "PhoneGesture": {
+      "type": "object",
+      "properties": {
+        "Point": {
+          "$ref": "#/$defs/PhonePoint"
+        },
+        "End": {
+          "$ref": "#/$defs/PhonePoint"
+        },
+        "HoldMs": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 1500
+        },
+        "Text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        }
+      },
+      "required": [
+        "Point"
       ],
       "additionalProperties": false
     }

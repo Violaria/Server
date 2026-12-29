@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 mod Interactions;
 pub(crate) mod Phones;
 use JobAdmissionPolicy::{Admission, Decision, Grant, Limits};
+pub use Phones::PhoneReadoutGrant;
 
 const ExecutorSettlementSeconds: u64 = 3;
 /// How often a Job waiting for a workspace held outside the Jobs of this Host
@@ -54,6 +55,8 @@ pub struct JobConfig {
     pub ListPhonesDescription: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub PhoneDescriptions: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub PhoneReadouts: Vec<PhoneReadoutGrant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub Terminal: Option<ArmillaryTools::Pty::TerminalConfig>,
 }
@@ -65,11 +68,13 @@ impl JobConfig {
             self.MaxRunningPerSession,
             self.MaxRunningPerPrincipal,
         )?;
-        if self.PhoneDescriptions.iter().any(|(Name, Description)| {
-            Phones::Action(Name).is_none()
-                || Description.trim().is_empty()
-                || Description.len() > crate::Limits::DescriptionBytes
-        }) || self.Descriptions.len() != 3
+        if self.PhoneReadouts.iter().any(|Grant| !Grant.Valid())
+            || self.PhoneDescriptions.iter().any(|(Name, Description)| {
+                Phones::Action(Name).is_none()
+                    || Description.trim().is_empty()
+                    || Description.len() > crate::Limits::DescriptionBytes
+            })
+            || self.Descriptions.len() != 3
             || self.Terminal.as_ref().is_some_and(|Terminal| {
                 Terminal.InteractionDescription.trim().is_empty()
                     || Terminal.InteractionDescription.len() > crate::Limits::DescriptionBytes
@@ -1267,7 +1272,7 @@ impl JobManager {
     }
     async fn PhoneList(&self, Context: &SessionContext) -> Result<Value> {
         let Phones: Vec<_> = self
-            .AuthorizedPhones(Context, ListPhones, Phones::Interest::List)
+            .AuthorizedPhones(Context, ListPhones, Phones::Interest::List, false)
             .await?
             .into_iter()
             .map(|(_, Phone, _)| Phone)
@@ -1279,6 +1284,7 @@ impl JobManager {
         Context: &SessionContext,
         Tool: &str,
         Interest: Phones::Interest<'_>,
+        Visual: bool,
     ) -> Result<Vec<(String, PhoneView, Option<u64>)>> {
         use crate::DeviceGrants::DeviceGrants;
         let Recipe = &Context.Snapshot.Recipe;
@@ -1308,7 +1314,7 @@ impl JobManager {
         {
             return Ok(vec![]);
         }
-        if Tool == "PhoneScreenshot" {
+        if Visual || Tool == "PhoneScreenshot" {
             let Some(Target) = CapabilityRouting::PhoneVision::Granted(&Context.Snapshot, &Current)
             else {
                 return Ok(vec![]);

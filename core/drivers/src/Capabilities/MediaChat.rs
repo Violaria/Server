@@ -177,8 +177,12 @@ async fn Attach<P: AttachmentProvider>(
         STANDARD.encode(Bytes)
     );
     let Native = json!({"Uri":Uri,"Parameters":Input,"Source":{"ArtifactId":Source.Id,"Sha256":Source.Sha256}});
-    let (Endpoint, Body) = super::Request(Driver, Binding, &Native)?;
-    if Source.Metadata["PhoneButton"] == true {
+    let (Endpoint, mut Body) = super::Request(Driver, Binding, &Native)?;
+    let Screen = Source.Metadata["PhoneScreen"] == true;
+    if Screen || Source.Metadata["PhoneButton"] == true {
+        if Screen {
+            Body["max_tokens"] = json!(32);
+        }
         if P::Id != "vLLM-Vision" || !super::LocalPhoneEndpoint(&Binding.Instance.Endpoint) {
             return Err(InvalidInput("Private media requires local vision"));
         }
@@ -186,7 +190,12 @@ async fn Attach<P: AttachmentProvider>(
         let Reply = super::Answer(Driver, Binding, Endpoint, Body)
             .await
             .map_err(|_| InvalidOutput("Local button recognition unavailable"))?;
-        return super::PhoneFrame::Classification(CompleteText(&Reply)?, &Reply["usage"]);
+        let Filtered = if Screen {
+            super::PhoneFrame::Location(CompleteText(&Reply)?, &Reply["usage"])?
+        } else {
+            super::PhoneFrame::Classification(CompleteText(&Reply)?, &Reply["usage"])?
+        };
+        return Ok(super::PhoneFrame::Describe(Filtered, &Native["Source"]));
     }
     super::Exchange(Driver, Binding, Endpoint, Body, &Native).await
 }
