@@ -113,7 +113,7 @@ impl Loaded {
                 && View
                     .Workspaces
                     .as_ref()
-                    .is_none_or(|Granted| Granted.iter().any(|Id| *Id == Context.WorkspaceId))
+                    .is_none_or(|Granted| Granted.contains(&Context.WorkspaceId))
                 && ForRecipe(View.Recipes.as_ref(), &Context.Snapshot.Recipe.Id)
                 && Tool.is_none_or(|Tool| Covers(View.Tools.as_ref(), Tool))
         })

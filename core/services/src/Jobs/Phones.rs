@@ -42,6 +42,7 @@ pub(crate) fn VerifiedWrite(Content: &Value) -> bool {
         && Content.get("Observation").is_none()
         && Content.get("Pixels").is_none()
         && Content.get("Frame").is_none()
+        && Content.get("ControlPoint").is_none()
 }
 
 // Only a short operator-defined identifier may accompany the opaque reference.
@@ -171,37 +172,74 @@ impl Manager {
             Outcome::Cancelled => return Err(Fault::Cancelled()),
             Outcome::Lost => return Err(Offline()),
         };
-        if let Some(Error) = Reply.Fault {
-            if Error.Unknown == Some(true) {
-                return Err(if Write { Unknown() } else { Offline() });
-            }
-            return Err(match Error.Code.as_str() {
-                "Phone.Verification" => Fault::New(
-                    "Phone.Protected",
-                    "Device paused for verification. Stop and retain the task step without recording private data. After the operator returns control, observe the current result before continuing. Never repeat a previous action automatically.",
-                ),
-                "Phone.Loading" => Fault::New(
-                    "Phone.Busy",
-                    "Page loading. No input was sent. Wait and observe again before deciding the next step. Do not retry the action.",
-                ),
-                "Phone.Busy" => Fault::New("Phone.Busy", "Phone is in use"),
-                "Phone.Stale" => Stale(),
-                "Phone.Denied" => Denied(),
-                "Phone.Protected" => Fault::New(
-                    "Phone.Protected",
-                    "Phone requires human control. Stop. After return, observe first and do not replay the last action.",
-                ),
-                "Phone.Offline" | "Workspace.Offline" => Offline(),
-                "Phone.Invalid" => Invalid(),
-                _ => Unknown(),
-            });
-        }
-        let Result = Reply
-            .Result
-            .filter(|R| R.CallId == Id && R.Name == "Phone" && !R.IsError)
-            .ok_or_else(Unknown)?;
-        Ok(Result.Content)
+        DecodeReply(&Id, *Reply, Write)
     }
+}
+
+fn DecodeReply(Id: &str, Reply: Mobile::Answer, Write: bool) -> Result<Value> {
+    if Reply.Fault.is_some() && Reply.Result.is_some() {
+        return Err(Unknown());
+    }
+    if let Some(Error) = Reply.Fault {
+        if Error.Unknown == Some(true) {
+            return Err(if Write { Unknown() } else { Offline() });
+        }
+        return Err(match Error.Code.as_str() {
+            "Phone.Verification" => Fault::New(
+                "Phone.Protected",
+                "Device paused for verification. Stop and retain the task step without recording private data. After the operator returns control, observe the current result before continuing. Never repeat a previous action automatically.",
+            ),
+            "Phone.Loading" => Fault::New(
+                "Phone.Busy",
+                "Page loading. No input was sent. Wait and observe again before deciding the next step. Do not retry the action.",
+            ),
+            "Phone.Busy" => Fault::New("Phone.Busy", "Phone is in use"),
+            "Phone.Stale" => Stale(),
+            "Phone.Denied" => Denied(),
+            "Phone.Protected" => Fault::New(
+                "Phone.Protected",
+                "Phone requires human control. Stop. After return, observe first and do not replay the last action.",
+            ),
+            "Phone.Offline" => Offline(),
+            "Workspace.Offline" | "Phone.NotApplied" if Write => {
+                Fault::New("Phone.NotApplied", "The original action was not applied")
+            }
+            "Workspace.Offline" => Offline(),
+            "Phone.Invalid" => Invalid(),
+            _ => Unknown(),
+        });
+    }
+    let Result = Reply
+        .Result
+        .filter(|R| R.CallId == Id && R.Name == "Phone" && !R.IsError)
+        .ok_or_else(Unknown)?;
+    if Write && !VerifiedWrite(&Result.Content) {
+        return Err(Unknown());
+    }
+    Ok(Result.Content)
+}
+
+fn EffectState(Sent: &Result<Value>) -> &'static str {
+    match Sent {
+        Ok(Value) if VerifiedWrite(Value) => "Confirmed",
+        Err(Error)
+            if matches!(
+                Error.Code.as_str(),
+                "Phone.Stale"
+                    | "Phone.Busy"
+                    | "Phone.Protected"
+                    | "Phone.Denied"
+                    | "Phone.NotApplied"
+            ) =>
+        {
+            "None"
+        }
+        _ => "Unknown",
+    }
+}
+
+pub(crate) fn RecalledEffect(Id: &str, Reply: Mobile::Answer) -> &'static str {
+    EffectState(&DecodeReply(Id, Reply, true))
 }
 
 // Bind an approved action to one run, tool call, enrollment and connection.
@@ -365,6 +403,58 @@ impl JobManager {
         ResultWithReceipt(Call, Approved, Outcome)
     }
 
+    async fn ExecutePhone(
+        &self,
+        Context: &SessionContext,
+        Call: &ToolCall,
+        Device: &str,
+        Request: &mut PhoneDispatch,
+        Control: &PhoneControl,
+    ) -> Result<PhoneExecution> {
+        let Caller = self.Store.RunDispatchCaller(&Context.RunId).await?;
+        self.Store.ConfirmLease(Caller.Owner(), Request).await?;
+        let (_, Current) = self.CheckPhone(Context, Call).await?;
+        if Request.BindingRevision != Current.BindingRevision
+            || Request.ConnectionId != Current.ConnectionId
+            || Request.Registration != Current.Registration
+        {
+            return Err(Stale());
+        }
+        let mut Payload = Call.Arguments.clone();
+        Payload["Generation"] = json!(Control.Generation);
+        Payload["ConnectionId"] = json!(Control.ConnectionId);
+        Payload["Action"] = json!(Request.Action);
+        ValidateDocument("PhoneOperation", &Payload).map_err(|_| Invalid())?;
+        Request.Operation = Some(serde_json::from_value(Payload).map_err(|_| Invalid())?);
+        Request.Phase = "Execute".into();
+        let Receipt = (!ReadOnly(&Request.Action))
+            .then(|| StableJson::Digest(&("Phone", &Context.SessionId, &Context.RunId, &Call.Id)));
+        let Revision = match Request.BindingRevision {
+            Some(Explicit) => Explicit,
+            // The first binding revision is one.
+            None => 1,
+        };
+        if let Some(Key) = &Receipt {
+            self.Store
+                .PhoneEffect(Caller.Owner(), &Request.PhoneId, Revision, Key, "Pending")
+                .await?;
+        }
+        let Sent = self
+            .Phones
+            .Send(Device, &Context.Control.Cancel, Request, Receipt.clone())
+            .await;
+        if let Some(Key) = &Receipt {
+            let State = EffectState(&Sent);
+            self.Store
+                .PhoneEffect(Caller.Owner(), &Request.PhoneId, Revision, Key, State)
+                .await
+                .map_err(|_| Unknown())?;
+        }
+        let Reply = Sent?;
+        ValidateDocument("PhoneExecution", &Reply).map_err(|_| Unknown())?;
+        serde_json::from_value(Reply).map_err(|_| Unknown())
+    }
+
     async fn OperatePhone(
         &self,
         Context: &SessionContext,
@@ -434,68 +524,23 @@ impl JobManager {
         Request.Generation = Some(Control.Generation);
         // Translate an opaque reference before the second authorization check.
         // A target acquired through visual access must retain that grant at dispatch.
-        let Resolved = Held
-            .as_mut()
-            .map(|Lease| Lease.Resolve(Call, &Request))
-            .transpose()?;
-        let Call = Resolved.as_ref().unwrap_or(Call);
+        let Resolved;
+        let Call = match Held.as_mut() {
+            Some(Lease) => {
+                Resolved = Lease.Resolve(Call, &Request)?;
+                &Resolved
+            }
+            None if matches!(Request.Action, PhoneAction::Observe | PhoneAction::Launch) => Call,
+            None => return Err(Stale()),
+        };
         *Held = Some(Targets::Lease {
             Device: Device.clone(),
             Request: Request.clone(),
             Target: None,
         });
-        let Caller = self.Store.RunDispatchCaller(&Context.RunId).await?;
-        self.Store.ConfirmLease(Caller.Owner(), &Request).await?;
-        let (_, Current) = self.CheckPhone(Context, Call).await?;
-        if Request.BindingRevision != Current.BindingRevision
-            || Request.ConnectionId != Current.ConnectionId
-            || Request.Registration != Current.Registration
-        {
-            return Err(Stale());
-        }
-        let mut Payload = Call.Arguments.clone();
-        Payload["Generation"] = json!(Control.Generation);
-        Payload["ConnectionId"] = json!(Control.ConnectionId);
-        Payload["Action"] = json!(Request.Action);
-        ValidateDocument("PhoneOperation", &Payload).map_err(|_| Invalid())?;
-        Request.Operation = Some(serde_json::from_value(Payload).map_err(|_| Invalid())?);
-        Request.Phase = "Execute".into();
-        let Receipt = (!ReadOnly(&Request.Action))
-            .then(|| StableJson::Digest(&("Phone", &Context.SessionId, &Context.RunId, &Call.Id)));
-        let Revision = match Request.BindingRevision {
-            Some(Explicit) => Explicit,
-            // The first binding revision is one.
-            None => 1,
-        };
-        if let Some(Key) = &Receipt {
-            self.Store
-                .PhoneEffect(Caller.Owner(), &Request.PhoneId, Revision, Key, "Pending")
-                .await?;
-        }
-        let Sent = Manager
-            .Send(&Device, Cancel, &Request, Receipt.clone())
-            .await;
-        if let Some(Key) = &Receipt {
-            let State = match &Sent {
-                Ok(Value) if VerifiedWrite(Value) => "Confirmed",
-                Err(Error)
-                    if matches!(
-                        Error.Code.as_str(),
-                        "Phone.Stale" | "Phone.Busy" | "Phone.Protected" | "Phone.Denied"
-                    ) =>
-                {
-                    "None"
-                }
-                _ => "Unknown",
-            };
-            self.Store
-                .PhoneEffect(Caller.Owner(), &Request.PhoneId, Revision, Key, State)
-                .await
-                .map_err(|_| Unknown())?;
-        }
-        let Reply = Sent?;
-        ValidateDocument("PhoneExecution", &Reply).map_err(|_| Unknown())?;
-        let Answer: PhoneExecution = serde_json::from_value(Reply).map_err(|_| Unknown())?;
+        let Answer = self
+            .ExecutePhone(Context, Call, &Device, &mut Request, &Control)
+            .await?;
         let Locate = Call.Arguments["Locate"].as_str();
         if Answer.Frame.is_some() != Locate.is_some() {
             return Err(Invalid());
@@ -769,5 +814,80 @@ mod Tests {
         assert_eq!(Specs[0].InputSchema["additionalProperties"], false);
         Request.Action = PhoneAction::Observe;
         assert!(Preview(&Request, &Call).is_none());
+    }
+    #[test]
+    fn DriverSelectionAndRawCommandsAreNeverToolArguments() {
+        let Arguments = json!({"PhoneId":"a".repeat(64),"Package":"example.app",
+            "ObservationId":"12345678-1234-4123-8123-1234567890ab",
+            "Reference":"12345678-1234-4123-8123-1234567890ac"});
+        let Tools = Specs(&BTreeMap::from([("PhoneTap".into(), "Tap".into())]));
+        let Validator = jsonschema::validator_for(&Tools[0].InputSchema).unwrap();
+        assert!(Validator.is_valid(&Arguments));
+        for Property in ["InputDriver", "Driver", "Command", "DevicePath"] {
+            let mut Mutated = Arguments.clone();
+            Mutated[Property] = json!("Other");
+            assert!(!Validator.is_valid(&Mutated));
+        }
+        for Name in ["PhoneTap", "PhoneSwipe", "PhoneInput", "PhoneKey"] {
+            let Tools = Specs(&BTreeMap::from([(Name.into(), "Test".into())]));
+            let Schema = &Tools[0].InputSchema;
+            assert_eq!(Schema["additionalProperties"], false);
+            if Name != "PhoneKey" {
+                assert_eq!(
+                    Schema["properties"]["Gesture"]["additionalProperties"], false,
+                    "{Name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn DelayedRecallUsesTheSameDecisionAsLiveDelivery() {
+        let Failure = |Code: &str, Unknown| Mobile::Answer {
+            Result: None,
+            Fault: Some(ArmillaryProtocol::DeviceFault {
+                Code: Code.into(),
+                Message: "local detail".into(),
+                Unknown,
+            }),
+        };
+        for (Code, Mapped) in [
+            ("Phone.Loading", "Phone.Busy"),
+            ("Phone.Verification", "Phone.Protected"),
+            ("Phone.Protected", "Phone.Protected"),
+            ("Phone.Stale", "Phone.Stale"),
+            ("Workspace.Offline", "Phone.NotApplied"),
+            ("Phone.NotApplied", "Phone.NotApplied"),
+        ] {
+            assert_eq!(
+                DecodeReply("id", Failure(Code, None), true)
+                    .unwrap_err()
+                    .Code,
+                Mapped
+            );
+            assert_eq!(RecalledEffect("id", Failure(Code, None)), "None");
+            assert_eq!(RecalledEffect("id", Failure(Code, Some(true))), "Unknown");
+        }
+        assert_eq!(RecalledEffect("id", Failure("Other", None)), "Unknown");
+        let Call = ToolCall {
+            Id: "id".into(),
+            Name: "Phone".into(),
+            Arguments: json!({}),
+        };
+        let Success = || Mobile::Answer {
+            Result: Some(ToolResult(
+                &Call,
+                Ok(json!({"Applied":true,"Verified":true})),
+            )),
+            Fault: None,
+        };
+        assert_eq!(RecalledEffect("id", Success()), "Confirmed");
+        assert_eq!(RecalledEffect("other", Success()), "Unknown");
+        let mut Mixed = Success();
+        Mixed.Fault = Failure("Phone.Loading", None).Fault;
+        assert_eq!(RecalledEffect("id", Mixed), "Unknown");
+        let mut Partial = Success();
+        Partial.Result.as_mut().unwrap().Content["Verified"] = json!(false);
+        assert_eq!(RecalledEffect("id", Partial), "Unknown");
     }
 }

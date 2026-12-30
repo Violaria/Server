@@ -662,6 +662,11 @@ async fn OnlyConfirmedBindingsSurviveReconnectionAndRetirement() {
             .is_err()
     );
     Store
+        .PhoneEffect("p", &Phone, 1, "operation", "Unknown")
+        .await
+        .unwrap();
+    assert!(Store.BeginPhoneChange("p", &Switch).await.is_err());
+    Store
         .PhoneEffect("p", &Phone, 1, "operation", "Confirmed")
         .await
         .unwrap();

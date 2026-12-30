@@ -239,31 +239,10 @@ impl WorkspaceService {
         let Outcome::Reply(Reply) = Send(&self.Store, &self.Shutdown, Device, Query).await else {
             return Ok(());
         };
-        let State = if let Some(Error) = Reply.Fault {
-            if Error.Unknown == Some(true)
-                || !matches!(
-                    Error.Code.as_str(),
-                    "Workspace.Offline"
-                        | "Phone.NotApplied"
-                        | "Phone.Stale"
-                        | "Phone.Busy"
-                        | "Phone.Denied"
-                        | "Phone.Protected"
-                )
-            {
-                return Ok(());
-            }
-            "None"
-        } else if Reply.Result.is_some_and(|R| {
-            R.CallId == Id
-                && R.Name == "Phone"
-                && !R.IsError
-                && crate::Jobs::Phones::VerifiedWrite(&R.Content)
-        }) {
-            "Confirmed"
-        } else {
+        let State = crate::Jobs::Phones::RecalledEffect(&Id, *Reply);
+        if State == "Unknown" {
             return Ok(());
-        };
+        }
         self.Store
             .PhoneEffect(Owner, Phone, Revision as u64, &Id, State)
             .await
