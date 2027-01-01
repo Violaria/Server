@@ -697,6 +697,8 @@ impl Runtime {
                 &Earlier,
             )
         };
+        // The tools the model will actually receive, so this reading also serves the request.
+        let Tools = crate::DeferredTools::Visible(&Context.Snapshot, Source);
         let mut Selected = Source.to_vec();
         let mut Messages = Project(&Selected);
         let Full = self
@@ -705,7 +707,7 @@ impl Runtime {
                 crate::Inference::ModelRequest {
                     Context,
                     Messages: &Messages,
-                    Tools: &Context.Snapshot.ToolDefinitions,
+                    Tools: &Tools,
                     RemainingTokens: Remaining,
                 },
                 Journal,
@@ -719,7 +721,7 @@ impl Runtime {
                     crate::Inference::ModelRequest {
                         Context,
                         Messages: &Messages,
-                        Tools: &Context.Snapshot.ToolDefinitions,
+                        Tools: &Tools,
                         RemainingTokens: Remaining,
                     },
                     Journal,

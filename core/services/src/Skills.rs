@@ -73,9 +73,7 @@ impl SkillTools {
             }
             None => Description.clone(),
         };
-        let Schema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
-            .expect("JSON")["$defs"]["SkillInvocation"]
-            .clone();
+        let Schema = ArmillaryServerPorts::ProtocolDefinitions()["SkillInvocation"].clone();
         let ImplementationDigest=Digest(&ArmillaryServerPorts::StableJson::ToVec(&json!({"Version":"inlineSkills","Description":Description,"Schema":Schema,"Skills":Skills})).expect("JSON"));
         Some(ToolSpec {
             Freeform: None,

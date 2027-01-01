@@ -93,21 +93,20 @@ impl AgentTools {
     }
     fn Specifications(&self, Snapshot: Option<&SessionSnapshot>) -> Vec<ToolSpec> {
         let Skill = Snapshot.is_some_and(ArmillaryServerPorts::Agents::CanDelegateSkill);
-        let Defs: Value =
-            serde_json::from_str(ArmillaryProtocol::ProtocolSchema).expect("Protocol");
+        let Defs = ArmillaryServerPorts::ProtocolDefinitions();
         Tools.iter().filter_map(|Name| {
             let Description=self.Descriptions.get(*Name)?.clone();
             let Id=json!({"type":"string","minLength":1,"maxLength":128});
             let mut Schema=match *Name {
-                "AgentStart"=>Expand(&Defs["$defs"]["AgentStartRequest"],&Defs),
-                "AgentContinue"=>Expand(&Defs["$defs"]["AgentContinueRequest"],&Defs),
-                "AgentSend"=>Expand(&Defs["$defs"]["AgentMessageRequest"],&Defs),
+                "AgentStart"=>Expand(&Defs["AgentStartRequest"],Defs),
+                "AgentContinue"=>Expand(&Defs["AgentContinueRequest"],Defs),
+                "AgentSend"=>Expand(&Defs["AgentMessageRequest"],Defs),
                 Name if TeamTools.contains(&Name)=>{
                     let mut Schema=json!({"type":"object","properties":{"Team":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9_-]{0,63}$"}},"required":["Team"],"additionalProperties":false});
                     match Name {
                         "TeamCreate"=>Schema["properties"]["description"]=json!({"type":"string","maxLength":1024}),
                         "TeamSend"=>{
-                            Schema["properties"]["Input"]=Defs["$defs"]["AgentMessageRequest"]["properties"]["Input"].clone();
+                            Schema["properties"]["Input"]=Defs["AgentMessageRequest"]["properties"]["Input"].clone();
                             Schema["required"]=json!(["Team","Input"]);
                         }
                         _=>Schema["properties"]["Stop"]=json!({"type":"boolean","description":"Stop the members that are working."}),
@@ -261,21 +260,27 @@ impl AgentTools {
         Scoped
     }
 }
-fn Expand(Value: &Value, Root: &Value) -> Value {
+fn Expand(Value: &Value, Definitions: &Value) -> Value {
     if let Some(Reference) = Value.get("$ref").and_then(Value::as_str) {
         return Expand(
-            Root.pointer(&Reference[1..]).expect("Protocol reference"),
-            Root,
+            Reference
+                .strip_prefix("#/$defs/")
+                .and_then(|Name| Definitions.get(Name))
+                .expect("Protocol reference"),
+            Definitions,
         );
     }
     match Value {
-        Value::Array(Value) => {
-            Value::Array(Value.iter().map(|Value| Expand(Value, Root)).collect())
-        }
+        Value::Array(Value) => Value::Array(
+            Value
+                .iter()
+                .map(|Value| Expand(Value, Definitions))
+                .collect(),
+        ),
         Value::Object(Value) => Value::Object(
             Value
                 .iter()
-                .map(|(Key, Value)| (Key.clone(), Expand(Value, Root)))
+                .map(|(Key, Value)| (Key.clone(), Expand(Value, Definitions)))
                 .collect(),
         ),
         Value => Value.clone(),

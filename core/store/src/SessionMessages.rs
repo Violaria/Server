@@ -239,16 +239,24 @@ impl Store {
     }
     /// Why the messages of an idle Session wait for the operator, if they do.
     pub async fn MessagesWait(&self, Session: &str) -> Result<Option<&'static str>> {
-        let Held: Option<String> =
-            sqlx::query_scalar("SELECT MessageMode FROM Sessions WHERE Id=?")
-                .bind(Session)
-                .fetch_optional(&self.Pool)
-                .await
-                .map_err(Database)?;
-        if Held.as_deref() == Some("Hold") {
-            return Ok(Some("Session.MessagesHeld"));
-        }
-        let Runs: Vec<(i64, i64)> = sqlx::query_as(
+        let mut Connection = self.Pool.acquire().await.map_err(Database)?;
+        WaitWithin(&mut Connection, Session).await
+    }
+}
+/// The reason read on one connection, so a caller can hold it to its own snapshot.
+pub(crate) async fn WaitWithin(
+    Connection: &mut sqlx::SqliteConnection,
+    Session: &str,
+) -> Result<Option<&'static str>> {
+    let Held: Option<String> = sqlx::query_scalar("SELECT MessageMode FROM Sessions WHERE Id=?")
+        .bind(Session)
+        .fetch_optional(&mut *Connection)
+        .await
+        .map_err(Database)?;
+    if Held.as_deref() == Some("Hold") {
+        return Ok(Some("Session.MessagesHeld"));
+    }
+    let Runs: Vec<(i64, i64)> = sqlx::query_as(
             "SELECT
                (SELECT COUNT(*) FROM SessionInputs i WHERE i.RunId=r.Id AND json_extract(i.Source,'$.Kind') IS 'Session'),
                (SELECT COUNT(*) FROM SessionInputs i WHERE i.RunId=r.Id AND json_extract(i.Source,'$.Kind') IS NOT 'Session')
@@ -257,13 +265,12 @@ impl Store {
         )
         .bind(Session)
         .bind(MessageRuns as i64)
-        .fetch_all(&self.Pool)
+        .fetch_all(&mut *Connection)
         .await
         .map_err(Database)?;
-        Ok((Runs.len() == MessageRuns
-            && Runs
-                .iter()
-                .all(|(Messages, Other)| *Messages > 0 && *Other == 0))
-        .then_some("Session.MessagesBounded"))
-    }
+    Ok((Runs.len() == MessageRuns
+        && Runs
+            .iter()
+            .all(|(Messages, Other)| *Messages > 0 && *Other == 0))
+    .then_some("Session.MessagesBounded"))
 }

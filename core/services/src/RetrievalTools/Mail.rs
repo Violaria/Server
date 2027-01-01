@@ -88,9 +88,7 @@ impl RetrievalTools {
                 SideEffect::Idempotent,
             ),
         };
-        let Schema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
-            .expect("JSON")["$defs"][Input]
-            .clone();
+        let Schema = ArmillaryServerPorts::ProtocolDefinitions()[Input].clone();
         Some(ToolSpec {
             Freeform: None,
             Name: Name.into(),

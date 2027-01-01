@@ -4,9 +4,7 @@ use crate::*;
 use ArmillaryServerPorts::{Dialogue, Digest, ToolAttributePolicy, ToolSpec};
 
 fn Schema(Tool: &str) -> Value {
-    serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema).expect("JSON")["$defs"]
-        [format!("{Tool}Input")]
-    .clone()
+    ArmillaryServerPorts::ProtocolDefinitions()[format!("{Tool}Input")].clone()
 }
 
 /// The tools, as every Session that lists them sees them.

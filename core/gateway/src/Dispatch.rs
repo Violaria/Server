@@ -620,6 +620,51 @@ impl PreparedModel {
         )
         .await
     }
+    /// Generation relies on these facts, whether the reading is new or kept from this turn.
+    fn CheckMeasurement(&self, Value: &ContextMeasurement) -> Result<()> {
+        ValidateDocument("ContextMeasurement", &json!(Value)).map_err(Invalid)?;
+        let Binding = self.Scope.Inference().Binding;
+        let ContextOutput = ArmillaryServerPorts::Context::ContextOutputTokens(Value);
+        let Fit = Value
+            .InputTokens
+            .checked_add(ContextOutput)
+            .is_some_and(|Total| Total <= Value.EffectiveContextTokens);
+        if Value.Binding != Version(&Binding.Id, Binding.Revision)
+            || Value.ConfiguredContextTokens != Binding.ContextTokens
+            || Value.EffectiveContextTokens > Binding.ContextTokens
+            || self
+                .Requirements
+                .MinimumContextTokens
+                .is_some_and(|Minimum| Value.EffectiveContextTokens < Minimum)
+            || Value.SequenceOutputTokens != self.Check.SequenceOutputTokens
+            || Value.ReservedOutputTokens != self.Check.OutputTokens
+            || Value.Fits != Fit
+            || Value.RemainingInputTokens
+                != Value
+                    .EffectiveContextTokens
+                    .saturating_sub(Value.InputTokens)
+                    .saturating_sub(ContextOutput)
+        {
+            return Err(Fault::New(
+                "Gateway.MeasurementMismatch",
+                "Context measurement differs from the selected request or target",
+            ));
+        }
+        Ok(())
+    }
+    /// Accepts a reading already made for this exact target and effective request.
+    pub fn AcceptReading(&self, Reading: &ArmillaryServerPorts::Context::Reading) -> Result<bool> {
+        if Reading.Target != self.Target || Reading.EffectiveRequestDigest != self.Check.Digest {
+            return Ok(false);
+        }
+        self.CheckMeasurement(&Reading.Measurement)?;
+        *self
+            .Measurement
+            .lock()
+            .map_err(|_| Invalid("Measurement state is unavailable"))? =
+            Some(Reading.Measurement.clone());
+        Ok(true)
+    }
     pub async fn Measure(&self, Grant: DispatchGrant) -> Result<ContextMeasurement> {
         Grant.Check(
             &self.Target,
@@ -648,34 +693,7 @@ impl PreparedModel {
                     self.Check.OutputTokens,
                 )
                 .await?;
-            ValidateDocument("ContextMeasurement", &json!(Value)).map_err(Invalid)?;
-            let Binding = self.Scope.Inference().Binding;
-            let ContextOutput = ArmillaryServerPorts::Context::ContextOutputTokens(&Value);
-            let Fit = Value
-                .InputTokens
-                .checked_add(ContextOutput)
-                .is_some_and(|Total| Total <= Value.EffectiveContextTokens);
-            if Value.Binding != Version(&Binding.Id, Binding.Revision)
-                || Value.ConfiguredContextTokens != Binding.ContextTokens
-                || Value.EffectiveContextTokens > Binding.ContextTokens
-                || self
-                    .Requirements
-                    .MinimumContextTokens
-                    .is_some_and(|Minimum| Value.EffectiveContextTokens < Minimum)
-                || Value.SequenceOutputTokens != self.Check.SequenceOutputTokens
-                || Value.ReservedOutputTokens != self.Check.OutputTokens
-                || Value.Fits != Fit
-                || Value.RemainingInputTokens
-                    != Value
-                        .EffectiveContextTokens
-                        .saturating_sub(Value.InputTokens)
-                        .saturating_sub(ContextOutput)
-            {
-                return Err(Fault::New(
-                    "Gateway.MeasurementMismatch",
-                    "Context measurement differs from the selected request or target",
-                ));
-            }
+            self.CheckMeasurement(&Value)?;
             Ok((
                 Value,
                 self.Backend.MeasurementUsage(&self.Scope.Inference())?,

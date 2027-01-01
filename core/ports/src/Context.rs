@@ -1,6 +1,8 @@
 //! Context policy is independent of the selected tokenizer and transport.
 use crate::{Fault, Id, Inference::ModelRequest, Result, SessionContext};
-use ArmillaryProtocol::{ContextInputComposition, ContextMeasurement, ModelBinding, VersionRef};
+use ArmillaryProtocol::{
+    ContextInputComposition, ContextMeasurement, GatewayTargetIdentity, ModelBinding, VersionRef,
+};
 use std::collections::BTreeMap;
 
 pub const InputCompositionEvent: &str = "Extension.Context.InputComposition";
@@ -126,6 +128,13 @@ pub fn Measurement(
     Ok(Value)
 }
 
+/// A reading and the exact request it describes.
+#[derive(Clone)]
+pub struct Reading {
+    pub Target: GatewayTargetIdentity,
+    pub EffectiveRequestDigest: String,
+    pub Measurement: ContextMeasurement,
+}
 pub fn RequireFit(Value: &ContextMeasurement) -> Result<()> {
     if !Value.Fits {
         return Err(Fault::New(

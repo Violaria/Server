@@ -117,15 +117,13 @@ fn ReadOnly(Action: &PhoneAction) -> bool {
 }
 
 pub(super) fn Specs(Descriptions: &BTreeMap<String, String>) -> Vec<ToolSpec> {
-    static Schema: std::sync::LazyLock<Value> =
-        std::sync::LazyLock::new(|| serde_json::from_str(ProtocolSchema).expect("schema"));
+    let Definitions = ArmillaryServerPorts::ProtocolDefinitions();
     Descriptions
         .iter()
         .map(|(Name, Description)| {
             let Read = Action(Name).as_ref().is_some_and(ReadOnly);
             // Each tool is a stand-alone schema with no protocol root.
             // Inline the two nested types before computing its snapshot digest.
-            let Definitions = &Schema["$defs"];
             let mut Input = if Name == "ScreenStep" {
                 Steps::Schema(Definitions)
             } else {

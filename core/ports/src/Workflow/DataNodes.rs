@@ -1,8 +1,6 @@
 use super::*;
 
 pub fn ProtocolSchema(Name: &str) -> Value {
-    let Document: Value =
-        serde_json::from_str(ArmillaryProtocol::ProtocolSchema).expect("Bundled protocol schema");
     fn References(Value: &Value, Found: &mut BTreeSet<String>) {
         match Value {
             Value::Object(Fields) => {
@@ -31,7 +29,7 @@ pub fn ProtocolSchema(Name: &str) -> Value {
         if Definitions.contains_key(&Name) {
             continue;
         }
-        let Value = Document["$defs"][&Name].clone();
+        let Value = crate::ProtocolDefinitions()[&Name].clone();
         References(&Value, &mut Pending);
         Definitions.insert(Name, Value);
     }

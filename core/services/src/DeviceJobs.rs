@@ -276,9 +276,7 @@ pub(crate) fn Remote(View: &DeviceView) -> RemoteDevice {
 
 /// The input schema with the definitions it refers to written out.
 fn InputSchema() -> Value {
-    let Schema =
-        serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema).expect("Protocol schemas");
-    let Definitions = &Schema["$defs"];
+    let Definitions = ArmillaryServerPorts::ProtocolDefinitions();
     let mut Input = Definitions["RemoteCommandInput"].clone();
     let mut Needs = Definitions["DeviceNeeds"].clone();
     Needs["properties"]["Platform"] = Definitions["DevicePlatform"].clone();

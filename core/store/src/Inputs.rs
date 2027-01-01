@@ -31,26 +31,29 @@ impl Store {
         InputRow(&Row)
     }
     pub async fn Inputs(&self, Session: &str) -> Result<SessionInputList> {
-        let View = self.Session(Session).await?;
+        // One snapshot: a Run that starts between two reads would take the pending
+        // message and then count among the Runs that make it wait.
+        let mut Transaction = self.Pool.begin().await.map_err(Database)?;
+        let View = self.SessionWithin(&mut Transaction, Session).await?;
         let Pending = sqlx::query(
             "SELECT * FROM SessionInputs WHERE SessionId=? AND State='Pending' ORDER BY Ordinal",
         )
         .bind(Session)
-        .fetch_all(&self.Pool)
+        .fetch_all(&mut *Transaction)
         .await
         .map_err(Database)?
         .iter()
         .map(InputRow)
         .collect::<Result<Vec<_>>>()?;
         let Recent = sqlx::query("SELECT * FROM SessionInputs WHERE SessionId=? AND State!='Pending' ORDER BY Ordinal DESC LIMIT 50")
-            .bind(Session).fetch_all(&self.Pool).await.map_err(Database)?.iter().map(InputRow).collect::<Result<Vec<_>>>()?;
+            .bind(Session).fetch_all(&mut *Transaction).await.map_err(Database)?.iter().map(InputRow).collect::<Result<Vec<_>>>()?;
         let mut BlockedReason =
             if matches!(View.State, SessionState::Paused | SessionState::Pausing) {
                 Some("Session.Paused".into())
             } else {
                 sqlx::query_scalar("SELECT Reason FROM InputQueueBlocks WHERE SessionId=?")
                     .bind(Session)
-                    .fetch_optional(&self.Pool)
+                    .fetch_optional(&mut *Transaction)
                     .await
                     .map_err(Database)?
             };
@@ -59,7 +62,9 @@ impl Store {
             && Pending.iter().all(crate::IsMessage)
             && View.Activity == ArmillaryProtocol::SessionActivity::Idle
         {
-            BlockedReason = self.MessagesWait(Session).await?.map(Into::into);
+            BlockedReason = crate::SessionMessages::WaitWithin(&mut Transaction, Session)
+                .await?
+                .map(Into::into);
         }
         Ok(SessionInputList {
             Pending,

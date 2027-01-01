@@ -333,13 +333,11 @@ impl JobManager {
         Description: &str,
         ImplementationDigest: &str,
     ) -> ToolSpec {
-        let Schema: Value =
-            serde_json::from_str(ArmillaryProtocol::ProtocolSchema).expect("Protocol schema");
         ToolSpec {
             Freeform: None,
             Name: "InteractJob".into(),
             Description: Description.into(),
-            InputSchema: json!({"type":"object","properties":{"JobId":{"type":"string","minLength":1,"maxLength":128},"Request":Schema["$defs"]["JobInteractionRequest"]},"required":["JobId","Request"],"additionalProperties":false}),
+            InputSchema: json!({"type":"object","properties":{"JobId":{"type":"string","minLength":1,"maxLength":128},"Request":ArmillaryServerPorts::ProtocolDefinitions()["JobInteractionRequest"]},"required":["JobId","Request"],"additionalProperties":false}),
             OutputSchema: json!({"type":"object"}),
             SideEffect: SideEffect::Reconcile,
             ImplementationDigest: ImplementationDigest.into(),

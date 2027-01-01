@@ -99,9 +99,7 @@ impl MemoryTools {
     /// snapshot, as this Host configures it for every Session.
     fn Spec(&self, Snapshot: Option<&SessionSnapshot>, Name: &str) -> Option<ToolSpec> {
         let Description = self.Descriptions.get(Name)?;
-        let Schema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
-            .expect("JSON")["$defs"][format!("{Name}Input")]
-        .clone();
+        let Schema = ArmillaryServerPorts::ProtocolDefinitions()[format!("{Name}Input")].clone();
         let Description = match Snapshot {
             Some(Snapshot) => {
                 if !Memory::Bound(Snapshot) {

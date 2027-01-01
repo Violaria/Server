@@ -239,10 +239,9 @@ fn Choose<'a>(
 
 /// The input schema with the definitions it refers to written out.
 fn InputSchema() -> Value {
-    let Schema =
-        serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema).expect("Protocol schemas");
-    let mut Input = Schema["$defs"]["ShellJobInput"].clone();
-    Input["properties"]["Size"] = Schema["$defs"]["PtySize"].clone();
+    let Definitions = ArmillaryServerPorts::ProtocolDefinitions();
+    let mut Input = Definitions["ShellJobInput"].clone();
+    Input["properties"]["Size"] = Definitions["PtySize"].clone();
     Input
 }
 

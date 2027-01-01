@@ -219,6 +219,12 @@ Selected.map_or_else(|| {
         Policy: Option<VersionRef>,
         Authority: &DispatchAuthority,
     ) -> Result<ContextMeasurement> {
+        let Kept = Request.Context.Control.Reading()?.clone();
+        if let Some(Kept) = Kept
+            && Prepared.AcceptReading(&Kept)?
+        {
+            return Ok(Kept.Measurement);
+        }
         let MeasurementUsage = self
             .Drivers
             .MeasurementUsage(&Request.Context.Inference())?;
@@ -246,7 +252,13 @@ Selected.map_or_else(|| {
                 Authority,
             )
             .await?;
-        Prepared.Measure(Grant).await
+        let Measurement = Prepared.Measure(Grant).await?;
+        *Request.Context.Control.Reading()? = Some(ArmillaryServerPorts::Context::Reading {
+            Target: Prepared.Target().clone(),
+            EffectiveRequestDigest: Prepared.EffectiveRequestDigest().into(),
+            Measurement: Measurement.clone(),
+        });
+        Ok(Measurement)
     }
 }
 struct Operation<'a> {
@@ -375,6 +387,7 @@ impl LanguageModel for GovernedModel {
         let Measured = self
             .Measure(Request, &Prepared, Policy.clone(), &Authority)
             .await?;
+        Request.Context.Control.Reading()?.take();
         let Composition =
             ArmillaryServerPorts::Context::InputComposition(Request, &Measured.RequestId)?;
         Events

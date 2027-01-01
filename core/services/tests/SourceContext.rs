@@ -99,7 +99,7 @@ impl Fixture {
         let Server = tokio::spawn(async move {
             axum::serve(Listener, App).await.unwrap();
         });
-        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path(),"other":Dir.path()},"ReadDescription":"Read selected workspace text.","Jobs":{"WorkflowDescription":"Run a configured workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit a workflow.","GetJob":"Inspect a workflow.","CancelJob":"Cancel a workflow."}}})).unwrap();
+        let Config:HostConfig=serde_json::from_value(json!({"DataDir":Dir.path().join("data"),"Workspaces":{"w":Dir.path(),"other":Dir.path()},"ReadDescription":"Read selected workspace text.","Intervals":{"MemoryIndexUpkeepMs":3600000},"Jobs":{"WorkflowDescription":"Run a configured workflow.","MaxConcurrent":2,"MaxActivePerSession":4,"Descriptions":{"StartJob":"Submit a workflow.","GetJob":"Inspect a workflow.","CancelJob":"Cancel a workflow."}}})).unwrap();
         let Host = Host::Open(
             Config,
             ArmillaryServerCore::HostExtensions::New(ArmillaryServerOrchestration::Executors()),
@@ -301,6 +301,32 @@ async fn OverflowWindowsCompleteRoundsAndKeepsInitialTaskWithoutMutatingHistory(
     );
     assert!(!Evidence(Last)["Items"].as_array().unwrap().is_empty());
     drop(Requests);
+    Fixture.Host.Stop().await;
+}
+#[tokio::test]
+async fn EveryModelRequestIsMeasuredOnceAcrossToolTurns() {
+    let Fixture = Fixture::New(false).await;
+    let Session = Fixture.Session().await;
+    Fixture.Start(&Session, "What is port 7315? two-turn").await;
+    Fixture.Done(&Session).await;
+    Fixture.Start(&Session, "Port 7315 again").await;
+    Fixture.Done(&Session).await;
+    let Sent = Fixture.Backend.Requests.lock().await.len() as i64;
+    let Path = Fixture._Dir.path().join("data/armillarium.sqlite3");
+    let Pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", Path.display()))
+        .await
+        .unwrap();
+    for Purpose in ["Measure", "Generate"] {
+        let Count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM GatewayAttempts WHERE State='Settled' AND Consumer LIKE ?",
+        )
+        .bind(format!("%.{Purpose}"))
+        .fetch_one(&Pool)
+        .await
+        .unwrap();
+        assert_eq!(Count, Sent, "{Purpose}");
+    }
+    assert!(Sent >= 2);
     Fixture.Host.Stop().await;
 }
 /// Ordinals of the native continuations a request replays, in wire order.

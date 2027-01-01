@@ -46,13 +46,21 @@ impl Store {
             .map_err(Database)
     }
     pub async fn Session(&self, Key: &str) -> Result<SessionView> {
+        let mut Connection = self.Pool.acquire().await.map_err(Database)?;
+        self.SessionWithin(&mut Connection, Key).await
+    }
+    pub(crate) async fn SessionWithin(
+        &self,
+        Connection: &mut sqlx::SqliteConnection,
+        Key: &str,
+    ) -> Result<SessionView> {
         let Row = sqlx::query(concat!(
             "SELECT ",
             SessionColumns!(),
             " FROM Sessions WHERE Id=?"
         ))
         .bind(Key)
-        .fetch_optional(&self.Pool)
+        .fetch_optional(Connection)
         .await
         .map_err(Database)?
         .ok_or_else(|| Fault::New("Session.NotFound", "Session does not exist"))?;

@@ -342,8 +342,9 @@ impl Fixture {
     }
 }
 
+/// The limit only ends a hang: the longest exchange takes 17 Runs in a row.
 async fn Wait<T>(mut Probe: impl AsyncFnMut() -> Option<T>) -> T {
-    tokio::time::timeout(Duration::from_secs(20), async {
+    tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             if let Some(Value) = Probe().await {
                 return Value;
@@ -352,7 +353,7 @@ async fn Wait<T>(mut Probe: impl AsyncFnMut() -> Option<T>) -> T {
         }
     })
     .await
-    .expect("condition within 20 seconds")
+    .expect("condition within 60 seconds")
 }
 
 /// Finds `key` anywhere in a tool result.

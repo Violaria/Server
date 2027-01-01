@@ -8,9 +8,7 @@ pub(crate) use TaskMemoCommands::Tool;
 
 /// The tool as every Session sees it, with the configured description.
 pub(crate) fn Spec(Description: &str) -> ToolSpec {
-    let Schema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema).expect("JSON")["$defs"]
-        ["TaskMemoInput"]
-        .clone();
+    let Schema = ArmillaryServerPorts::ProtocolDefinitions()["TaskMemoInput"].clone();
     ToolSpec {
         Freeform: None,
         Name: Tool.into(),

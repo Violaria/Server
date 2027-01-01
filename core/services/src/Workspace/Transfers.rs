@@ -242,9 +242,7 @@ async fn Sweep_(Store: &Store) -> Result<()> {
 }
 
 fn InputSchema() -> Value {
-    let Schema =
-        serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema).expect("Protocol schemas");
-    let Definitions = &Schema["$defs"];
+    let Definitions = ArmillaryServerPorts::ProtocolDefinitions();
     let mut Input = Definitions["TransferInput"].clone();
     Input["properties"]["From"] = Definitions["TransferEnd"].clone();
     Input["properties"]["To"] = Definitions["TransferEnd"].clone();

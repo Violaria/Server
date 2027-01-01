@@ -110,9 +110,7 @@ impl RetrievalTools {
             KnowledgeRead => ("KnowledgeReadInput", "Knowledge.Read"),
             _ => ("KnowledgeSearchInput", "Knowledge.Search"),
         };
-        let mut Schema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
-            .expect("JSON")["$defs"][Input]
-            .clone();
+        let mut Schema = ArmillaryServerPorts::ProtocolDefinitions()[Input].clone();
         if let Some(Snapshot) = Snapshot.filter(|_| Name != History) {
             let mut Bases = Bases(Snapshot);
             if Name == KnowledgeRead {

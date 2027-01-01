@@ -80,14 +80,9 @@ impl CronTools {
         let Some(Config) = &self.Config else {
             return Specs;
         };
-        let mut Create = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
-            .expect("Protocol JSON")["$defs"]["SessionCronRequest"]
-            .clone();
-        Create["properties"]["Skill"] = serde_json::from_str::<Value>(
-            ArmillaryProtocol::ProtocolSchema,
-        )
-        .expect("JSON")["$defs"]["SkillInvocation"]
-            .clone();
+        let mut Create = ArmillaryServerPorts::ProtocolDefinitions()["SessionCronRequest"].clone();
+        Create["properties"]["Skill"] =
+            ArmillaryServerPorts::ProtocolDefinitions()["SkillInvocation"].clone();
         Specs.extend(["CronCreate","CronList","CronDelete"].into_iter().map(|Name| {
             let Schema=match Name {"CronCreate"=>Create.clone(),"CronDelete"=>json!({"type":"object","properties":{"Id":{"type":"string","minLength":1,"maxLength":128}},"required":["Id"],"additionalProperties":false}),_=>json!({"type":"object","properties":{},"required":[],"additionalProperties":false})};
             let Description=Config.Descriptions[Name].clone();

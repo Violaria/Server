@@ -91,9 +91,7 @@ impl ResearchTools {
         } else {
             "ResearchFetchRequest"
         };
-        let mut InputSchema = serde_json::from_str::<Value>(ArmillaryProtocol::ProtocolSchema)
-            .expect("bundled schema")["$defs"][SchemaName]
-            .clone();
+        let mut InputSchema = ArmillaryServerPorts::ProtocolDefinitions()[SchemaName].clone();
         if Name == "WebSearch"
             && let Some(Binding) = Binding
         {

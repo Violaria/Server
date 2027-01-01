@@ -552,6 +552,86 @@ async fn NativeRenderIsSharedByMeasurementAndGenerationAndJournalCommitsOnce() {
     assert_eq!(Bodies[1]["future_vendor_field"]["levels"], json!([1, 2, 3]));
 }
 #[tokio::test]
+async fn AKeptReadingServesOnlyItsExactTargetAndRequest() {
+    let (_Dir, Store, Context, Drivers, Native) = Fixture().await;
+    let Targets = [Target("a", "brain"), Target("b", "other")];
+    for Target in &Targets {
+        PersistTarget(&Store, Target, &Policy(), &Requirements()).await;
+    }
+    let Hello = TextMessage("User", "hello");
+    let Prepare = |Target: &GatewayFrozenModelTarget, Message: &Message| {
+        PreparedModel::Admit(
+            Drivers.clone(),
+            Target,
+            &Policy(),
+            &Requirements(),
+            ModelInput {
+                Owner: ArmillaryServerPorts::InferenceOwner::Session(&Context),
+                Messages: std::slice::from_ref(Message),
+                Tools: &[],
+                Remaining: 20,
+            },
+        )
+        .unwrap()
+    };
+    let Prepared = Prepare(&Targets[0], &Hello);
+    let Admitted = AdmitAttempt(
+        &Store,
+        &Context,
+        &Prepared,
+        "Measure",
+        GatewayPurpose::Measure,
+        None,
+    )
+    .await;
+    let Grant = Prepared
+        .Grant(
+            Arc::new(Store.clone()),
+            &Admitted.AttemptId,
+            ModelPhase::Measure,
+        )
+        .await
+        .unwrap();
+    let Kept = ArmillaryServerPorts::Context::Reading {
+        Target: Prepared.Target().clone(),
+        EffectiveRequestDigest: Prepared.EffectiveRequestDigest().into(),
+        Measurement: Prepared.Measure(Grant).await.unwrap(),
+    };
+    let Same = Prepare(&Targets[0], &Hello);
+    let Attempt = AdmitAttempt(
+        &Store,
+        &Context,
+        &Same,
+        "Generate",
+        GatewayPurpose::Generate,
+        Some(3),
+    )
+    .await;
+    for Other in [
+        Prepare(&Targets[0], &TextMessage("User", "changed")),
+        Prepare(&Targets[1], &Hello),
+    ] {
+        assert!(!Other.AcceptReading(&Kept).unwrap());
+    }
+    let mut Altered = Kept.clone();
+    Altered.Measurement.InputTokens += 1;
+    assert_eq!(
+        Same.AcceptReading(&Altered).unwrap_err().Code,
+        "Gateway.MeasurementMismatch"
+    );
+    let Generate = || {
+        Same.Grant(
+            Arc::new(Store.clone()),
+            &Attempt.AttemptId,
+            ModelPhase::Generate,
+        )
+    };
+    assert!(matches!(Generate().await, Err(Error) if Error.Code == "Gateway.MeasurementRequired"));
+    assert!(Same.AcceptReading(&Kept).unwrap());
+    assert!(Generate().await.is_ok());
+    assert_eq!(Native.Bodies.lock().unwrap().len(), 1);
+}
+#[tokio::test]
 async fn EveryCandidateChecksNativeParametersProfilesAndContext() {
     let (_Dir, _Store, Context, Drivers, _Native) = Fixture().await;
     let mut Targets = vec![];

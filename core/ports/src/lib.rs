@@ -70,6 +70,13 @@ pub mod Realtime;
 pub mod Research;
 pub mod Schemas;
 
+/// The type definitions of the bundled protocol, parsed once for the process.
+pub fn ProtocolDefinitions() -> &'static Value {
+    static Document: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(ArmillaryProtocol::ProtocolSchema).expect("Bundled protocol")
+    });
+    &Document["$defs"]
+}
 pub fn Id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -144,6 +151,8 @@ pub struct Control {
     pub Cancel: CancellationToken,
     Paused: AtomicBool,
     pub Stopping: AtomicBool,
+    /// The last context reading of this run. Sampling takes it, so it never outlives a turn.
+    Reading: std::sync::Mutex<Option<Context::Reading>>,
     Wake: Notify,
 }
 impl Control {
@@ -153,6 +162,11 @@ impl Control {
             Cancel: self.Cancel.child_token(),
             ..Self::default()
         }
+    }
+    pub fn Reading(&self) -> Result<std::sync::MutexGuard<'_, Option<Context::Reading>>> {
+        self.Reading
+            .lock()
+            .map_err(|_| Fault::New("Model.ContextReading", "Context reading is unavailable"))
     }
     pub fn Pause(&self) {
         self.ScreenImage.Clear();

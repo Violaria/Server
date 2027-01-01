@@ -81,11 +81,9 @@ impl TerminalJobExecutor {
             .as_ref()
             .ok_or_else(|| Fault("Pty.Config"))?
             .Describe();
-        let Schema: Value = serde_json::from_str(ArmillaryProtocol::ProtocolSchema)
-            .map_err(|_| Fault("Pty.Config"))?;
         let Spec = JobExecutorSpec {
             Kind: "Terminal".into(),
-            InputSchema: json!({"type":"object","properties":{"Command":Command.InputSchema,"Size":Schema["$defs"]["PtySize"]},"required":["Command","Size"],"additionalProperties":false}),
+            InputSchema: json!({"type":"object","properties":{"Command":Command.InputSchema,"Size":ArmillaryServerPorts::ProtocolDefinitions()["PtySize"]},"required":["Command","Size"],"additionalProperties":false}),
             ImplementationDigest: Digest(&ArmillaryServerPorts::StableJson::ToVec(&json!({"Version":"Terminal","Executor":Command.ImplementationDigest,"Holder":Config.Holder,"Setsid":Setsid})).map_err(|_| Fault("Pty.Config"))?),
         };
         Ok(Self {
