@@ -271,5 +271,6 @@ pub(super) async fn Encode(
             Messages.extend(NeutralMessages(Message, Wire, &Calls, &Media)?);
         }
     }
+    Media.AppendChatScreen(&mut Messages);
     Ok(Messages)
 }

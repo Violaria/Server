@@ -6,13 +6,29 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
+/// An in-memory JPEG from a single authorized observation. Never record
+/// the payload in Debug output, a session transcript, or the gateway request.
+pub struct Viewport {
+    pub Jpeg: String,
+    pub Until: std::time::Instant,
+}
+impl std::fmt::Debug for Viewport {
+    fn fmt(&self, F: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        F.write_str("Viewport")
+    }
+}
+
 /// What the connection sends to the provider session.
 #[derive(Debug)]
 pub enum Inbound {
     /// Microphone audio: signed 16-bit little-endian mono PCM at the input rate.
     Audio(Vec<u8>),
+    Image(Viewport),
     /// How much of a turn's reply audio the client has played.
-    Played { Turn: u64, Milliseconds: u64 },
+    Played {
+        Turn: u64,
+        Milliseconds: u64,
+    },
 }
 
 /// What the provider session sends to the connection.

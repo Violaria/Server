@@ -286,6 +286,7 @@ async fn ForegroundParentReleasesTheOnlyModelPermitAndSharesBudget() {
             &Session,
             "main",
             RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Input: "Foreground".into(),
@@ -788,6 +789,7 @@ async fn ACancelledCallerStopsWaitingForItsForegroundAgent() {
             &Session,
             "main",
             RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Input: "wait-blocked".into(),
@@ -810,6 +812,7 @@ async fn ACancelledCallerStopsWaitingForItsForegroundAgent() {
             &Session,
             "Replace",
             SessionInputRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 WhenOnline: None,
                 Skill: None,

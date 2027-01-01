@@ -155,6 +155,7 @@ pub(super) fn RunRequest(Definition: &TriggerDefinition, Payload: &Value) -> Res
         }
     };
     let Request = RunRequest {
+        TimeZone: None,
         CompactionWindow: None,
         Controls: None,
         Compaction: None,

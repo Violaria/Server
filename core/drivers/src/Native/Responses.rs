@@ -158,7 +158,7 @@ fn Neutral(
                     .ok_or_else(|| Error("Missing function result"))?;
                 let Text =
                     ArmillaryServerPorts::StableJson::ToString(&Result.Content).expect("JSON");
-                let Images = Media.ToolImages(&Result.Artifacts);
+                let Images = Media.ToolImages(Result);
                 let Output = if Images.is_empty() {
                     json!(Text)
                 } else {

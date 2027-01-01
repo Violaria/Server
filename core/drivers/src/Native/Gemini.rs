@@ -433,7 +433,7 @@ impl NativeApi for GeminiDriver {
                         if let Some(Id) = Id {
                             Part["functionResponse"]["id"] = json!(Id);
                         }
-                        let Images = Media.ToolImages(&Result.Artifacts);
+                        let Images = Media.ToolImages(Result);
                         if !Images.is_empty() {
                             Part["functionResponse"]["parts"] = json!(Images.into_iter().map(|Reference| json!({"inlineData":{"mimeType":Reference.MediaType,"displayName":Reference.Id,"data":Media.Base64(Reference).expect("loaded image")}})).collect::<Vec<_>>());
                         }

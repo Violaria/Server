@@ -3,7 +3,7 @@
 //! the model can pass to OCR, ASR or vision. Provider tool activity becomes text
 //! for any model other than the one that ran it.
 use super::*;
-use ArmillaryProtocol::{ArtifactRef, Message, ModelBinding, NativeToolActivity};
+use ArmillaryProtocol::{ArtifactRef, Message, ModelBinding, NativeToolActivity, ToolResult};
 use ArmillaryServerPorts::Native::NativeResponses;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::BTreeMap;
@@ -43,6 +43,7 @@ pub(super) fn ValidateBinding(Binding: &ModelBinding, Encodes: &[&str]) -> Resul
 #[derive(Default)]
 pub(super) struct Media {
     Bytes: BTreeMap<String, Vec<u8>>,
+    Screen: Option<(String, String, ArtifactRef)>,
 }
 
 impl Media {
@@ -70,8 +71,34 @@ impl Media {
                     ("Artifact", Some(Reference), _) if Message.Role == "User" => {
                         Found.push((Reference, false));
                     }
-                    ("ToolResult", _, Some(Result)) if ToolImages => {
-                        Found.extend(Result.Artifacts.iter().map(|Reference| (Reference, true)));
+                    ("ToolResult", _, Some(Result)) => {
+                        if Media.Screen.is_none()
+                            && Reads.contains(&"ImageInput")
+                            && Images < ToolImageCount
+                            && let Some(Observation) = Result.Content["ObservationId"].as_str()
+                            && let Some(Bytes) = Context.Control.ScreenImage.Take(Context, Result)
+                            && Total + Bytes.len() as u64 <= MediaBytes
+                        {
+                            Total += Bytes.len() as u64;
+                            Images += 1;
+                            // An in-memory reference for this encoder only. Do not
+                            // attach it to history, artifacts or the tool journal.
+                            let Item = ArtifactRef {
+                                Id: ArmillaryServerPorts::Id(),
+                                Owner: Context.ArtifactOwner(),
+                                MediaType: "image/jpeg".into(),
+                                Size: Bytes.len().to_string(),
+                                Sha256: ArmillaryServerPorts::Digest(&Bytes),
+                                Metadata: json!({}),
+                            };
+                            Media.Bytes.insert(Item.Id.clone(), Bytes);
+                            Media.Screen =
+                                Some((Result.CallId.clone(), Observation.to_owned(), Item));
+                        }
+                        if ToolImages {
+                            Found
+                                .extend(Result.Artifacts.iter().map(|Reference| (Reference, true)));
+                        }
                     }
                     _ => {}
                 }
@@ -110,10 +137,38 @@ impl Media {
         self.Base64(Reference)
             .map(|Data| format!("data:{};base64,{Data}", Reference.MediaType))
     }
+    /// Chat encoders only accept images in user content. Leave tool replies
+    /// intact and carry just the authorized screen after the whole group.
+    /// This message exists only in the outbound request.
+    pub(super) fn AppendChatScreen(&self, Messages: &mut Vec<Value>) {
+        let Some((_, Observation, Image)) = &self.Screen else {
+            return;
+        };
+        let Some(Url) = self.DataUrl(Image) else {
+            return;
+        };
+        let Source = json!({"Untrusted":true,"Tool":"PhoneObserve","ObservationId":Observation});
+        Messages.push(json!({"role":"user","content":[
+            {"type":"text","text":Source.to_string()},
+            {"type":"image_url","image_url":{"url":Url}}
+        ]}));
+    }
+
     /// Images of a tool result this request sends, in order.
-    pub(super) fn ToolImages<'a>(&self, Artifacts: &'a [ArtifactRef]) -> Vec<&'a ArtifactRef> {
-        Artifacts
+    pub(super) fn ToolImages<'a>(&'a self, Result: &'a ToolResult) -> Vec<&'a ArtifactRef> {
+        let Screen = self
+            .Screen
             .iter()
+            .filter(|(Id, Observation, _)| {
+                Result.CallId == *Id
+                    && Result.Name == "PhoneObserve"
+                    && Result.Content["ObservationId"] == *Observation
+            })
+            .map(|(_, _, Reference)| Reference);
+        Result
+            .Artifacts
+            .iter()
+            .chain(Screen)
             .filter(|Reference| {
                 Capability(&Reference.MediaType) == Some("ImageInput")
                     && self.Bytes.contains_key(&Reference.Id)
@@ -205,4 +260,49 @@ pub(super) fn PayloadMeasure(Body: &Value) -> (u64, u64) {
     let mut Total = (0, 0);
     Walk(Body, &mut Total);
     Total
+}
+
+#[cfg(test)]
+mod Tests {
+    use super::*;
+
+    #[test]
+    fn ChatKeepsToolResultsTogetherAndSendsOnlyTheScopedScreen() {
+        let mut Request = vec![
+            json!({"role":"tool","tool_call_id":"first","content":"observed"}),
+            json!({"role":"tool","tool_call_id":"second","content":"other"}),
+        ];
+        let Original = Request.clone();
+        let mut Media = Media::default();
+        Media.Bytes.insert("ordinary".into(), vec![42]);
+        Media.AppendChatScreen(&mut Request);
+        assert_eq!(Request, Original);
+        let Reference = ArtifactRef {
+            Id: "current".into(),
+            Owner: ArmillaryProtocol::ArtifactOwner {
+                Kind: "Session".into(),
+                Id: "test".into(),
+            },
+            MediaType: "image/jpeg".into(),
+            Size: "3".into(),
+            Sha256: ArmillaryServerPorts::Digest(b"one"),
+            Metadata: json!({}),
+        };
+        Media.Bytes.insert(Reference.Id.clone(), b"one".to_vec());
+        Media.Screen = Some(("first".into(), "fresh".into(), Reference));
+        Media.AppendChatScreen(&mut Request);
+        assert_eq!(Request.len(), 3);
+        assert_eq!(Request[..2], Original);
+        let Last = &Request[2];
+        assert_eq!(Last["role"], "user");
+        let Parts = &Last["content"];
+        assert_eq!(Parts.as_array().unwrap().len(), 2);
+        let Source: Value = serde_json::from_str(Parts[0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            Source,
+            json!({"Untrusted":true,"Tool":"PhoneObserve","ObservationId":"fresh"})
+        );
+        assert_eq!(Parts[1]["image_url"]["url"], "data:image/jpeg;base64,b25l");
+        assert_eq!(PayloadMeasure(Last).1, 2000);
+    }
 }

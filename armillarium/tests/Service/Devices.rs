@@ -65,31 +65,31 @@ async fn Renew(Fixture: &Fixture, Key: &str, Device: &str) -> reqwest::Response 
 async fn ADeviceCredentialReachesOnlyItsDeviceAndEndsWhenRevoked() {
     let Fixture = Fixture::New(false).await;
     let Operator = Operator(&Fixture).await;
-    let (Lilies, LiliesKey) = Join(&Fixture, &Operator, "LILIES", None).await;
+    let (Workstation, WorkstationKey) = Join(&Fixture, &Operator, "WORKSTATION", None).await;
     let (Studio, _) = Join(&Fixture, &Operator, "STUDIO", None).await;
-    assert_eq!((Lilies.Number, Studio.Number), (1, 2));
-    assert_eq!(Lilies.Membership, DeviceMembership::Active);
+    assert_eq!((Workstation.Number, Studio.Number), (1, 2));
+    assert_eq!(Workstation.Membership, DeviceMembership::Active);
 
     assert!(
-        Renew(&Fixture, &LiliesKey, &Lilies.Id)
+        Renew(&Fixture, &WorkstationKey, &Workstation.Id)
             .await
             .status()
             .is_success()
     );
     // The credential reaches no other device and nothing else.
     assert_eq!(
-        Refusal(Renew(&Fixture, &LiliesKey, &Studio.Id).await).await,
+        Refusal(Renew(&Fixture, &WorkstationKey, &Studio.Id).await).await,
         (404, "Device.NotFound".into())
     );
     let Sessions = Fixture
-        .With(&LiliesKey, Method::GET, "/Api/V3/Sessions")
+        .With(&WorkstationKey, Method::GET, "/Api/V3/Sessions")
         .send()
         .await
         .unwrap();
     assert_eq!(Refusal(Sessions).await, (403, "Auth.ScopeMissing".into()));
     // The operator's key does not stand for the device.
     assert_eq!(
-        Refusal(Renew(&Fixture, &Operator, &Lilies.Id).await).await,
+        Refusal(Renew(&Fixture, &Operator, &Workstation.Id).await).await,
         (403, "Auth.ScopeMissing".into())
     );
     // The credential appears in the principal's keys, marked with its device.
@@ -104,7 +104,7 @@ async fn ADeviceCredentialReachesOnlyItsDeviceAndEndsWhenRevoked() {
     assert!(
         Keys.Items
             .iter()
-            .any(|Key| Key.DeviceId.as_deref() == Some(Lilies.Id.as_str()))
+            .any(|Key| Key.DeviceId.as_deref() == Some(Workstation.Id.as_str()))
     );
 
     let Streaming = reqwest::Client::builder().no_proxy().build().unwrap();
@@ -112,27 +112,27 @@ async fn ADeviceCredentialReachesOnlyItsDeviceAndEndsWhenRevoked() {
         Streaming
             .get(format!(
                 "{}/Api/V3/Devices/{}/Calls?Host={Host}",
-                Fixture.Url, Lilies.Id
+                Fixture.Url, Workstation.Id
             ))
             .bearer_auth(Key)
             .header("Armillary-Protocol", "3.0")
             .send()
     };
-    let Stream = Open(&LiliesKey, "LILIES").await.unwrap();
+    let Stream = Open(&WorkstationKey, "WORKSTATION").await.unwrap();
     assert!(Stream.status().is_success());
     // A second machine with the same credential is refused; the same one is not.
     assert_eq!(
-        Refusal(Open(&LiliesKey, "STUDIO").await.unwrap()).await,
+        Refusal(Open(&WorkstationKey, "STUDIO").await.unwrap()).await,
         (409, "Device.Duplicate".into())
     );
-    let Again = Open(&LiliesKey, "LILIES").await.unwrap();
+    let Again = Open(&WorkstationKey, "WORKSTATION").await.unwrap();
     assert!(Again.status().is_success());
 
     let Revoked: DeviceView = Fixture
         .With(
             &Operator,
             Method::POST,
-            &format!("/Api/V3/Devices/{}/Revoke", Lilies.Id),
+            &format!("/Api/V3/Devices/{}/Revoke", Workstation.Id),
         )
         .send()
         .await
@@ -148,25 +148,25 @@ async fn ADeviceCredentialReachesOnlyItsDeviceAndEndsWhenRevoked() {
         ReadUntil(Stream, "never sent", Duration::from_secs(5)).await;
     }
     assert_eq!(
-        Refusal(Renew(&Fixture, &LiliesKey, &Lilies.Id).await).await,
+        Refusal(Renew(&Fixture, &WorkstationKey, &Workstation.Id).await).await,
         (401, "Device.Revoked".into())
     );
 
     // Joining again keeps the device and issues another credential.
-    let (Rejoined, Fresh) = Join(&Fixture, &Operator, "LILIES", Some(&Lilies.Id)).await;
+    let (Rejoined, Fresh) = Join(&Fixture, &Operator, "WORKSTATION", Some(&Workstation.Id)).await;
     assert_eq!(
         (Rejoined.Id.as_str(), Rejoined.Number),
-        (Lilies.Id.as_str(), 1)
+        (Workstation.Id.as_str(), 1)
     );
     assert_eq!(Rejoined.Membership, DeviceMembership::Active);
     assert!(
-        Renew(&Fixture, &Fresh, &Lilies.Id)
+        Renew(&Fixture, &Fresh, &Workstation.Id)
             .await
             .status()
             .is_success()
     );
     assert_eq!(
-        Refusal(Renew(&Fixture, &LiliesKey, &Lilies.Id).await).await,
+        Refusal(Renew(&Fixture, &WorkstationKey, &Workstation.Id).await).await,
         (401, "Device.Revoked".into())
     );
     Fixture.Stop().await;

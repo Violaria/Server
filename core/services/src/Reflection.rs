@@ -162,6 +162,7 @@ impl ServerCore {
                     Controls: None,
                     Worktree: None,
                     Run: RunRequest {
+                        TimeZone: None,
                         Input,
                         Compaction: None,
                         CompactionWindow: None,

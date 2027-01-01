@@ -1,4 +1,5 @@
 use super::*;
+use ArmillaryServerPorts::Clock;
 use ArmillaryServerPorts::Inputs::Sleep;
 use ArmillaryServerPorts::{Digest, EventSink, ToolSpec};
 use async_trait::async_trait;
@@ -33,10 +34,28 @@ fn MessageSpecifications() -> Vec<ToolSpec> {
     };
     vec![List, Send]
 }
+fn ClockSpecification() -> ToolSpec {
+    let Local = json!({"type":"object","properties":{"Local":{"type":"string"},"Weekday":{"type":"string"},"TimeZone":{"type":"string"}},"required":["Local","Weekday","TimeZone"]});
+    ToolSpec {
+        Freeform: None,
+        Name: Clock::ToolName.into(),
+        Description: "Read the current date and time. The zone is the one this Recipe works in, else the one the person's client last reported, else the Host's; Source names which. When the Recipe's zone differs from the person's, Person gives the person's local time. Name TimeZone to also read the time in another IANA zone.".into(),
+        InputSchema: json!({"type":"object","properties":{"TimeZone":{"type":"string","minLength":1,"maxLength":64,"description":"An IANA time zone, such as Asia/Tokyo."}},"required":[],"additionalProperties":false}),
+        OutputSchema: json!({"type":"object","properties":{
+            "Utc":{"type":"string"},"Local":{"type":"string"},"Weekday":{"type":"string"},"TimeZone":{"type":"string"},
+            "Source":{"enum":["Recipe","Person","Host"]},"Person":Local,"Requested":Local},
+            "required":["Utc","Local","Weekday","TimeZone","Source"]}),
+        SideEffect: SideEffect::None,
+        ImplementationDigest: Digest(format!("session-clock:{}", ArmillaryServerPorts::Calendar::TzdbVersion).as_bytes()),
+        Attributes: ArmillaryServerPorts::ToolAttributePolicy::Declared("Time.Read", ToolApprovalKind::Never, ToolScope::Both),
+    }
+}
 pub(crate) struct CronTools {
     pub Inner: Arc<Jobs::JobTools>,
     pub Store: Store,
     pub Config: Option<SessionCronConfig>,
+    /// The zone the current time is read in when neither the Recipe nor the person names one.
+    pub HostZone: Clock::Tz,
 }
 impl std::ops::Deref for CronTools {
     type Target = Jobs::JobTools;
@@ -57,6 +76,7 @@ impl CronTools {
             Attributes: ArmillaryServerPorts::ToolAttributePolicy::Declared("Session.Sleep", ToolApprovalKind::Never, ToolScope::Main),
         }];
         Specs.extend(MessageSpecifications());
+        Specs.push(ClockSpecification());
         let Some(Config) = &self.Config else {
             return Specs;
         };
@@ -83,9 +103,31 @@ impl CronTools {
     }
     fn Owns(&self, Name: &str) -> bool {
         Name == Sleep
+            || Name == Clock::ToolName
             || Name == SessionList
             || Name == SessionSend
             || (self.Config.is_some() && matches!(Name, "CronCreate" | "CronList" | "CronDelete"))
+    }
+    async fn Clock(&self, Context: &SessionContext, Call: &ToolCall) -> Result<Value> {
+        let Requested = match Call.Arguments.get("TimeZone").and_then(Value::as_str) {
+            Some(Name) => Some(
+                Clock::Zone(Name)
+                    .ok_or_else(|| Fault::New("Time.Zone", "Unknown IANA time zone"))?,
+            ),
+            None => None,
+        };
+        let Person = self
+            .Store
+            .ReportedTimeZone(&Context.SessionId)
+            .await?
+            .as_deref()
+            .and_then(Clock::Zone);
+        let Zone = Clock::Resolve(
+            Context.Snapshot.Recipe.TimeZone.as_deref(),
+            Person,
+            self.HostZone,
+        );
+        Ok(Clock::Reading(Clock::Now(), Zone, Person, Requested))
     }
     async fn Sleep(&self, Context: &SessionContext, Seconds: u64) -> Result<Value> {
         let mut Inputs = self.Store.Subscribe(Topic::SessionInputs).await?;
@@ -293,6 +335,7 @@ impl ToolHost for CronTools {
             ));
         }
         let Result=match Call.Name.as_str() {
+            Clock::ToolName=>self.Clock(Context,Call).await,
             SessionList=>self.SessionList(Context).await,
             SessionSend=>self.SessionSend(Context,Call).await,
             Sleep=>self.Sleep(Context,Call.Arguments["Seconds"].as_u64().expect("validated")).await,

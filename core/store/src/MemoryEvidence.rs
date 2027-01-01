@@ -155,7 +155,7 @@ pub(super) async fn ReadCitation(
         HeadingPath = Some(Chunk.HeadingPath);
     }
     let Entry = crate::MemoryEntries::States(
-        &mut **Transaction,
+        Transaction,
         &Citation.Source.Space,
         std::slice::from_ref(&Citation.Source.SourceId),
     )

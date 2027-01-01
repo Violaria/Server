@@ -40,19 +40,25 @@ pub(crate) async fn Invoke(
 ) -> Result<ToolResult> {
     let Input: TaskMemoInput = serde_json::from_value(Call.Arguments.clone())
         .map_err(|Error| Fault::New("Tool.InvalidArguments", Error.to_string()))?;
-    let Memo = if Input.Operation == "Read" {
-        Store.TaskMemo(&Context.SessionId).await?
+    let (Memo, Dropped) = if Input.Operation == "Read" {
+        (Store.TaskMemo(&Context.SessionId).await?, Vec::new())
     } else {
-        Some(
-            Store
-                .UpdateTaskMemo(&Context.SessionId, &Context.RunId, &Call.Id, &Input)
-                .await?,
-        )
+        let (Memo, Dropped) = Store
+            .UpdateTaskMemo(&Context.SessionId, &Context.RunId, &Call.Id, &Input)
+            .await?;
+        (Some(Memo), Dropped)
     };
-    let Content = match Memo {
+    let mut Content = match Memo {
         Some(Memo) => json!(TaskMemoCommands::ModelCopy(&Memo)),
         None => json!({"Revision":0,"Tasks":[],"Quotes":[]}),
     };
+    // The rest of the update applied; these quotes named no message of the person.
+    if !Dropped.is_empty() {
+        Content["DroppedQuotes"] = json!({
+            "Quotes": Dropped,
+            "Reason": "A quote must name a person's message of this Session by its ID or an excerpt of its text; put a paraphrase in Summary",
+        });
+    }
     Ok(ToolResult {
         CallId: Call.Id.clone(),
         Name: Call.Name.clone(),

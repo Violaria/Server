@@ -68,7 +68,6 @@ fn Config() -> JobConfig {
         TransferDescription: None,
         ListDevicesDescription: None,
         ListPhonesDescription: None,
-        PhoneDescriptions: Default::default(),
         PhoneReadouts: Vec::new(),
         Terminal: None,
         MaxActivePerSession: 4,
@@ -123,6 +122,7 @@ async fn Context(Store: &Store) -> SessionContext {
             "Session",
             "Once",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,
@@ -245,6 +245,7 @@ async fn QueuedInputWaitsForCancelledParentJobsToSettle() {
             "Session",
             "Queued",
             &SessionInputRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Skill: None,
                 Input: "replacement".into(),
@@ -496,6 +497,7 @@ async fn BoundedOutputRecoveryReconciliationAndNoReplay() {
                 "Session",
                 "new",
                 &RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -537,6 +539,7 @@ async fn BoundedOutputRecoveryReconciliationAndNoReplay() {
             "Session",
             "new",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,

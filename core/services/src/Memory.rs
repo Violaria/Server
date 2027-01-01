@@ -394,9 +394,7 @@ impl ToolHost for MemoryTools {
                         Archive,
                         &Context.WorkspaceId,
                         &OperationId,
-                        &Input.Entry,
-                        Input.Held,
-                        Input.Note.as_deref(),
+                        &Input,
                         Some(ArmillaryStore::VerifyOrigin {
                             SessionId: &Context.SessionId,
                             RunId: &Context.RunId,

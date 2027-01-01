@@ -11,6 +11,7 @@ pub mod Limits;
 pub mod Patch;
 pub mod ProjectFiles;
 mod Resources;
+pub mod Screen;
 pub use Resources::Rates::{GatewayAdmission, RateCharge};
 pub mod SkillFiles;
 pub mod StableJson;

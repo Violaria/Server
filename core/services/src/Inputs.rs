@@ -93,6 +93,7 @@ impl ServerCore {
         };
         let First = &Batch[0];
         let Request = RunRequest {
+            TimeZone: None,
             CompactionWindow: First.Request.CompactionWindow.clone(),
             Controls: None,
             Compaction: None,

@@ -95,6 +95,7 @@ impl ServerCore {
             return Ok(());
         }
         let Request = RunRequest {
+            TimeZone: None,
             Input: "/compact".into(),
             Compaction: Some(ArmillaryProtocol::CompactionRequest {
                 Instructions: None,

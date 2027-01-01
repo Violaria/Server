@@ -125,6 +125,18 @@ impl Mcp {
     pub fn Contains(&self, Name: &str) -> bool {
         self.Bindings.contains_key(Name) || self.ResourceTools.contains_key(Name)
     }
+    /// Whether a Session in `workspace` may call the tool: its server names the
+    /// workspace, or for a resource tool, some server offering resources does.
+    pub fn GrantedTo(&self, Name: &str, Workspace: &str) -> bool {
+        let Serves = |Entry: &Entry| Entry.Config.Workspaces.iter().any(|Id| Id == Workspace);
+        match self.Bindings.get(Name) {
+            Some(Binding) => Serves(&Binding.Entry),
+            None => self
+                .Entries
+                .values()
+                .any(|Entry| Entry.Config.Resources && Serves(Entry)),
+        }
+    }
     pub fn Describe(&self) -> Vec<ToolSpec> {
         self.Bindings
             .values()

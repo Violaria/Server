@@ -192,6 +192,7 @@ impl Fixture {
                 Session,
                 &ArmillaryServerPorts::Id(),
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -215,6 +216,7 @@ impl Fixture {
                 Session,
                 &ArmillaryServerPorts::Id(),
                 SessionInputRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     WhenOnline: None,
                     Skill: None,
@@ -630,6 +632,7 @@ async fn ARepeatedCallDeliversOnce() {
             &Receiver,
             &Key,
             SessionInputRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 WhenOnline: None,
                 Skill: None,

@@ -296,8 +296,12 @@ impl<T: NativeApi> ModelDriver for T {
         Tools: &[ToolSpec],
         Remaining: u64,
     ) -> Result<ContextMeasurement> {
-        let Request = Encoded(self, Context, Messages, Tools, Remaining).await?;
-        NativeApi::Measure(self, Context, &Request).await
+        let Sizing = InferenceContext {
+            Measuring: true,
+            ..*Context
+        };
+        let Request = Encoded(self, &Sizing, Messages, Tools, Remaining).await?;
+        NativeApi::Measure(self, &Sizing, &Request).await
     }
     async fn InferResult(
         &self,

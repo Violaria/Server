@@ -198,11 +198,10 @@ impl Store {
         Archive: &MemoryArchiveDefinition,
         Workspace: &str,
         OperationId: &str,
-        Entry: &str,
-        Held: bool,
-        Note: Option<&str>,
+        Input: &MemoryVerifyInput,
         Origin: Option<VerifyOrigin<'_>>,
     ) -> Result<MemoryEntryState> {
+        let Entry = Input.Entry.as_str();
         if !Memory::IsEntry(Entry) {
             return Err(MemoryArchiveAccess::Invalid(
                 "Only memory entries are verified",
@@ -225,8 +224,8 @@ impl Store {
         .bind(&Space.SpaceId)
         .bind(Entry)
         .bind(OperationId)
-        .bind(Held)
-        .bind(Note)
+        .bind(Input.Held)
+        .bind(Input.Note.as_deref())
         .bind(Origin.as_ref().map(|Origin| Origin.SessionId))
         .bind(Origin.as_ref().map(|Origin| Origin.RunId))
         .bind(&At)
@@ -246,7 +245,7 @@ impl Store {
             .execute(&mut **Transaction)
             .await
             .map_err(Database)?;
-            sqlx::query(if Held {
+            sqlx::query(if Input.Held {
                 "UPDATE MemoryEntryStates SET Held=Held+1,VerifiedAt=? WHERE Authority=? AND SpaceId=? AND SourceId=?"
             } else {
                 "UPDATE MemoryEntryStates SET Failed=Failed+1 WHERE ?1 IS NOT NULL AND Authority=?2 AND SpaceId=?3 AND SourceId=?4"

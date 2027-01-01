@@ -178,6 +178,7 @@ async fn Compact(
     )
     .unwrap();
     let Request = RunRequest {
+        TimeZone: None,
         Controls: None,
         AttemptOf: Attempt,
         ..Request

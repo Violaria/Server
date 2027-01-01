@@ -285,6 +285,7 @@ impl Store {
         }
         let Identifier = Id();
         let Request = SessionInputRequest {
+            TimeZone: None,
             Input: format!("Job {Job} reached the {State} state."),
             Skill: None,
             Attachments: None,
@@ -405,6 +406,7 @@ impl Store {
             Session,
             &format!("queue:{}", First.Id),
             &RunRequest {
+                TimeZone: None,
                 Controls: None,
                 Compaction: None,
                 CompactionWindow: First.Request.CompactionWindow.clone(),
@@ -582,4 +584,27 @@ pub(crate) fn Capacity() -> Fault {
             crate::Limits::SessionPendingInputs
         ),
     )
+}
+
+/// The zone named by the newest Run request or queued input of any Session of
+/// the person who holds `?1`.
+const ReportedZone: &str = "SELECT Zone FROM (
+  SELECT json_extract(R.Request, '$.TimeZone') AS Zone, R.CreatedAt AS At
+  FROM Runs R JOIN Sessions S ON S.Id = R.SessionId
+  WHERE S.PrincipalId = (SELECT PrincipalId FROM Sessions WHERE Id = ?1)
+  UNION ALL
+  SELECT json_extract(I.Request, '$.TimeZone'), I.CreatedAt
+  FROM SessionInputs I JOIN Sessions S ON S.Id = I.SessionId
+  WHERE S.PrincipalId = (SELECT PrincipalId FROM Sessions WHERE Id = ?1)
+) WHERE Zone IS NOT NULL ORDER BY At DESC LIMIT 1";
+
+impl Store {
+    /// The time zone the person of `Session` last reported from a client.
+    pub async fn ReportedTimeZone(&self, Session: &str) -> Result<Option<String>> {
+        sqlx::query_scalar::<_, String>(ReportedZone)
+            .bind(Session)
+            .fetch_optional(&self.Pool)
+            .await
+            .map_err(Database)
+    }
 }

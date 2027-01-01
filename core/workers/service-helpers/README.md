@@ -1,18 +1,18 @@
 # Configured service helpers
 
-A small MCP stdio adapter preserves the operator-authored `getCurrentTime`,
-`getServerStatus`, and `getRadioStatus` behaviors without calling Letta.
+A small MCP stdio adapter preserves the operator-authored `getServerStatus`
+and `getRadioStatus` behaviors without calling Letta. The current time is the
+Host's built-in `GetCurrentTime` tool.
 This optional adapter uses Python 3's standard library; the MCP client,
 permissions, Session lifecycle, approval and recovery remain in Rust.
 
 Invoke `python3 -u server.py /absolute/config.json`. Enable only the configured
 sections. Pin the executable, `server.py`, and the configuration file in the Host
-MCP entry. Bind discovered descriptors explicitly; all three helpers have no
+MCP entry. Bind discovered descriptors explicitly; both helpers have no
 input arguments and a `none` side-effect policy.
 
 ```json
 {
-  "time": {"timezone": "Asia/Shanghai"},
   "host": {
     "timeoutSeconds": 5,
     "maxOutputBytes": 16384,
@@ -27,15 +27,14 @@ input arguments and a `none` side-effect policy.
 For host-status coverage, configure pinned `nvidia-smi` with
 `--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu`
 and `--format=csv`, `free -h`, `df -h` for the mounted volumes, and `uptime`.
-No command, timezone or endpoint comes from model arguments. Nonzero exits,
+No command or endpoint comes from model arguments. Nonzero exits,
 changed binaries, timeout and excess output are reported as unavailable; errors
 never copy environment, command exceptions or credential data. Radio redirects
 are rejected; missing fields remain unknown instead of inventing zero listeners
 or an offline state. Results use English field names and bounded structured data.
 
 Original private source hashes are recorded in Armillary's
-`docs/migration/mcp-tool-source-map.json`. The original helpers hard-coded a
-UTC+8 display, PATH command lookup with unbounded captured output, and a fixed
+`docs/migration/mcp-tool-source-map.json`. The original helpers used PATH command lookup with unbounded captured output, and a fixed
 radio URL with raw exception strings. This adapter makes those choices explicit
 and bounded while preserving the observations.
 

@@ -34,20 +34,16 @@ fn Helpers(Root: &Path, Settings: Value) -> Mcp {
     assert!(Output.status.success());
     let Descriptors: Value = serde_json::from_slice(&Output.stdout).unwrap();
     let Program = PathBuf::from("/usr/bin/python3").canonicalize().unwrap();
-    let Tools = [
-        ("time", "getCurrentTime"),
-        ("host", "getServerStatus"),
-        ("radio", "getRadioStatus"),
-    ]
-    .into_iter()
-    .filter(|(Key, _)| Settings.get(Key).is_some())
-    .map(|(_, Name)| McpBinding {
-        Name: Name.into(),
-        Description: "Operator-owned service observation".into(),
-        Descriptor: Descriptors[Name].clone(),
-        SideEffect: SideEffect::None,
-    })
-    .collect();
+    let Tools = [("host", "getServerStatus"), ("radio", "getRadioStatus")]
+        .into_iter()
+        .filter(|(Key, _)| Settings.get(Key).is_some())
+        .map(|(_, Name)| McpBinding {
+            Name: Name.into(),
+            Description: "Operator-owned service observation".into(),
+            Descriptor: Descriptors[Name].clone(),
+            SideEffect: SideEffect::None,
+        })
+        .collect();
     Mcp::New(
         vec![McpConfig {
             Id: "helpers".into(),
@@ -96,7 +92,7 @@ async fn Invoke(Mcp: &Mcp, Name: &str) -> Value {
     Result.Content["structuredContent"].clone()
 }
 #[tokio::test]
-async fn MigratedTimeHostAndRadioAreConfiguredStructuredAndIndependentOfLetta() {
+async fn MigratedHostAndRadioAreConfiguredStructuredAndIndependentOfLetta() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let Root = tempfile::tempdir().unwrap();
     let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -115,12 +111,9 @@ async fn MigratedTimeHostAndRadioAreConfiguredStructuredAndIndependentOfLetta() 
         Stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{Body}",Body.len()).as_bytes()).await.unwrap();
     });
     let Program = Path::new("/usr/bin/printf");
-    let Settings = json!({"time":{"timezone":"Asia/Shanghai"},"host":{"timeoutSeconds":1,"maxOutputBytes":256,"commands":[{"name":"status","program":Program,"sha256":Digest(&std::fs::read(Program).unwrap()),"arguments":["bounded status"]}]},"radio":{"endpoint":Endpoint,"timeoutSeconds":1}});
+    let Settings = json!({"host":{"timeoutSeconds":1,"maxOutputBytes":256,"commands":[{"name":"status","program":Program,"sha256":Digest(&std::fs::read(Program).unwrap()),"arguments":["bounded status"]}]},"radio":{"endpoint":Endpoint,"timeoutSeconds":1}});
     let Mcp = Helpers(Root.path(), Settings);
-    assert_eq!(Mcp.Probe("helpers").await.unwrap().Tools.len(), 3);
-    let Time = Invoke(&Mcp, "getCurrentTime").await;
-    assert_eq!(Time["timezone"], "Asia/Shanghai");
-    assert!(Time["time"].as_str().unwrap().ends_with("+08:00"));
+    assert_eq!(Mcp.Probe("helpers").await.unwrap().Tools.len(), 2);
     let Host = Invoke(&Mcp, "getServerStatus").await;
     assert_eq!(Host["observations"][0]["output"], "bounded status");
     assert_eq!(Host["observations"][0]["status"], "ok");

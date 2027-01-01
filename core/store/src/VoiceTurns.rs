@@ -22,6 +22,7 @@ impl Store {
     ) -> Result<String> {
         crate::RequireIdempotencyKey(Exchange.Key)?;
         let Request = RunRequest {
+            TimeZone: None,
             Input: Exchange.User.to_owned(),
             AttemptOf: None,
             Workflow: None,

@@ -1,7 +1,7 @@
 {
   "repository": "Armillary Kernel",
-  "revision": "7f8ee5a8ccbe69263c19f77fe0b9aba58c290e02",
-  "protocolRevision": "4c6e9476363af6a6b80cc29f1203de103e865ee5",
+  "revision": "0328ba9cd2cbdb48eb81fc9005731aa9bded69e0",
+  "protocolRevision": "bae3fd08539e5a91a938421636c7c549c8c63617",
   "protocolVersion": "3.0",
   "adaptation": "Cargo workspace Protocol path uses the consumer artifact; source provenance renamed.",
   "sourceFiles": {
@@ -20,11 +20,15 @@
     "src/Resources.rs": "e90dc6262c0bc36e15f1b3a6aa76e82a869c37e8ff927bd3c663e925afe39b28",
     "src/Resources/Rates.rs": "4b4c94cc79b7fc3c5b855f82f23277b2104e50d6105049ad0848462c50226560",
     "src/Resources/Rates/Tests.rs": "a84b9305894df5064d4ca5d7ae3b162a2b1ca3a8560e7c6bef36a76d85a7ed88",
+    "src/Screen.rs": "41865c372ff624020a8dc8915d7023efc9d7e0c42d247dd883b884d74d528b81",
+    "src/Screen/Catalog.rs": "92c28b76fe30e5e1a5bf79db3b5c9ea232216a51797c15f16350ca2d4cd9a511",
+    "src/Screen/Planning.rs": "d2d2dda3dbafe94753f51e9adb1523f6f017e9d80f37379df7e51f0b85e7120b",
+    "src/Screen/Policy.rs": "ffc84ef2d4f37dd7c0ad07cc4d9a17cacb26cf8f01eabb9757db59bd2e31ad4d",
     "src/SkillFiles.rs": "0447abba22e9772ea6575aec5af6e88fa193d77bb2ab8719cda86d4995710746",
     "src/StableJson.rs": "e82b3b4be89099af2da0ffe9bc273c7292142c2d343871a931ea1f59fb224e7a",
     "src/ToolDispatch.rs": "e62deda90258238865c6c5a1649ff8c5e16c838a4294e16eee6aada6f166fb6a",
     "src/Workspace.rs": "660364cae935fe5f349779a468287f69eed46ac5a54ab3c5710a822bc29c8bd2",
-    "src/lib.rs": "21cdc59b1e5bf8feea550d00df9aae5506ec037aae323922847e70eaf489261c"
+    "src/lib.rs": "5164185b294c01e3b281fa989882ad33b12f3ad0f22678ccd4e0096d6e676e3c"
   },
   "files": {
     "Cargo.lock": "59ba20f95acf5fb32fd728a337724376698964cfe45a4e13e8717f50b716b200",
@@ -42,10 +46,14 @@
     "src/Resources/Rates/Tests.rs": "a84b9305894df5064d4ca5d7ae3b162a2b1ca3a8560e7c6bef36a76d85a7ed88",
     "src/Resources/Rates.rs": "4b4c94cc79b7fc3c5b855f82f23277b2104e50d6105049ad0848462c50226560",
     "src/Resources.rs": "e90dc6262c0bc36e15f1b3a6aa76e82a869c37e8ff927bd3c663e925afe39b28",
+    "src/Screen/Catalog.rs": "92c28b76fe30e5e1a5bf79db3b5c9ea232216a51797c15f16350ca2d4cd9a511",
+    "src/Screen/Planning.rs": "d2d2dda3dbafe94753f51e9adb1523f6f017e9d80f37379df7e51f0b85e7120b",
+    "src/Screen/Policy.rs": "ffc84ef2d4f37dd7c0ad07cc4d9a17cacb26cf8f01eabb9757db59bd2e31ad4d",
+    "src/Screen.rs": "41865c372ff624020a8dc8915d7023efc9d7e0c42d247dd883b884d74d528b81",
     "src/SkillFiles.rs": "0447abba22e9772ea6575aec5af6e88fa193d77bb2ab8719cda86d4995710746",
     "src/StableJson.rs": "e82b3b4be89099af2da0ffe9bc273c7292142c2d343871a931ea1f59fb224e7a",
     "src/ToolDispatch.rs": "e62deda90258238865c6c5a1649ff8c5e16c838a4294e16eee6aada6f166fb6a",
     "src/Workspace.rs": "660364cae935fe5f349779a468287f69eed46ac5a54ab3c5710a822bc29c8bd2",
-    "src/lib.rs": "21cdc59b1e5bf8feea550d00df9aae5506ec037aae323922847e70eaf489261c"
+    "src/lib.rs": "5164185b294c01e3b281fa989882ad33b12f3ad0f22678ccd4e0096d6e676e3c"
   }
 }

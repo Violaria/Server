@@ -81,6 +81,7 @@ async fn Setup(Root: &Path) -> (Arc<Host>, Arc<Tools>, SessionContext) {
             &Session.Id,
             "Once",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Input: "echo".into(),
                 AttemptOf: None,
@@ -476,6 +477,7 @@ async fn EscapementEffectNodeUsesMcpAndItsOwnApprovalJournal() {
             &Session.Id,
             "Workflow",
             RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Input: "Workflow".into(),
                 AttemptOf: None,
@@ -605,10 +607,15 @@ async fn InventoryShowsOnlyTheCurrentExecutionSnapshot() {
         )
         .await
         .unwrap();
-    assert_eq!(
-        Result.Content,
-        json!({"Tools":[{"Name":"Local.Echo","Description":"Operator echo"}]})
-    );
+    let Offered = Result.Content["Tools"].as_array().unwrap();
+    assert_eq!(Offered.len(), 2);
+    assert!(Offered.contains(&json!({"Name":"Local.Echo","Description":"Operator echo"})));
+    assert!(Offered.iter().any(|Tool| {
+        Tool["Name"] == "GetCurrentTime"
+            && Tool["Description"]
+                .as_str()
+                .is_some_and(|Text| !Text.is_empty())
+    }));
     assert!(Tools.Describe().iter().any(|Spec| Spec.Name == "Read"));
     assert!(
         Tools

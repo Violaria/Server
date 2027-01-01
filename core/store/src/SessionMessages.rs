@@ -203,6 +203,7 @@ impl Store {
             ));
         }
         let Request = SessionInputRequest {
+            TimeZone: None,
             Input,
             Skill: None,
             Attachments: None,

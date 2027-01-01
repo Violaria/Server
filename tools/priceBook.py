@@ -35,7 +35,8 @@ def check(book, provider, today):
     for key, calendar in book['Calendars'].items():
         days = {date.fromisoformat(value) for value in calendar['Dates']}
         require(len(days) == len(calendar['Dates']), f'{key} has repeated dates')
-        for year in (today.year, today.year + 1):
+        # The State Council publishes a year's arrangement in the preceding November.
+        for year in sorted({today.year, (today + timedelta(days=31)).year}):
             require(any(day.year == year for day in days), f'{key} has no dates for {year}')
     for key, schedule in book['Schedules'].items():
         ZoneInfo(schedule['TimeZone'])

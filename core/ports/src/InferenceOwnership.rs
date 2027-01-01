@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 pub struct InferenceContext<'a> {
+    /// A context sizing pass must not consume single-use inputs.
+    pub Measuring: bool,
     pub Binding: &'a ModelBinding,
     pub Instance: &'a BackendInstance,
     /// Client control values; absent ones take the Recipe defaults.
@@ -55,6 +57,7 @@ impl CallContext {
     /// The inference context of this call's model.
     pub fn Inference(&self) -> InferenceContext<'_> {
         InferenceContext {
+            Measuring: false,
             Binding: &self.Binding,
             Instance: &self.Instance,
             Controls: self.Controls.as_ref(),
@@ -203,6 +206,7 @@ impl SessionContext {
     /// The inference context of this Session's frozen model.
     pub fn Inference(&self) -> InferenceContext<'_> {
         InferenceContext {
+            Measuring: false,
             Binding: &self.Snapshot.Binding,
             Instance: &self.Snapshot.Instance,
             Controls: self.ModelControls.as_ref(),

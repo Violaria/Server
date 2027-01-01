@@ -311,7 +311,7 @@ async fn AcceptedRunsAndPinnedSessionsRetainLayersWhileFamiliesRefresh() {
         Sources.Files[0].Sha256,
         Some(ArmillaryServerPorts::Digest(b"Project one"))
     );
-    assert!(Old.Recipe.Permissions.AllowedTools.is_empty());
+    assert_eq!(Old.Recipe.Permissions.AllowedTools, ["GetCurrentTime"]);
     assert_eq!(
         Old.SkillDefinitions.as_ref().unwrap()["review"]
             .Content

@@ -29,6 +29,7 @@ async fn ActualCommandEffectSurvivesProcessExitWithPreparedIntent() {
             HostConfig {
                 DisplayName: "Test Host".into(),
                 SessionCron: None,
+                TimeZone: None,
                 Intervals: Default::default(),
                 CapabilityDescription: None,
                 Jobs: None,
@@ -98,6 +99,7 @@ async fn ActualCommandEffectSurvivesProcessExitWithPreparedIntent() {
                 &Session.Id,
                 "Once",
                 &RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,

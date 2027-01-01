@@ -428,11 +428,11 @@ async fn AnApprovedCommandWaitsForItsDeviceAndEndsWhenItStaysAway() {
 async fn PermissionRulesApplyToTheDevicesTheyName() {
     let Fixture = Fixture::New(8).await;
     let Prism = Fixture.Join("prism", &["infer"], None, true).await;
-    let Lilies = Fixture.Join("lilies", &["infer"], None, true).await;
+    let Workstation = Fixture.Join("workstation", &["infer"], None, true).await;
     let Prism = Fixture.Allow(&Prism, &["infer"]).await;
-    let Lilies = Fixture.Allow(&Lilies, &["infer"]).await;
+    let Workstation = Fixture.Allow(&Workstation, &["infer"]).await;
     let _PrismLine = Fixture.Connect(&Prism).await;
-    let _LiliesLine = Fixture.Connect(&Lilies).await;
+    let _WorkstationLine = Fixture.Connect(&Workstation).await;
     Fixture.Recipe("Open", None).await;
     let Session = Fixture.Session("Open").await;
     let Rule = |Rule: Value| PermissionRuleCreate {

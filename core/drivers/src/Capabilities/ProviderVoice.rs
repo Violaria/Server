@@ -98,6 +98,23 @@ impl Provider {
             Provider::Gemini => (16_000, 24_000),
         }
     }
+    fn Image(self, Jpeg: &str) -> Value {
+        match self {
+            Self::OpenAi => {
+                json!({"type":"conversation.item.create","item":{"type":"message","role":"user",
+                "content":[{"type":"input_image","image_url":format!("data:image/jpeg;base64,{Jpeg}")}]}})
+            }
+            Self::Gemini => {
+                json!({"realtimeInput":{"video":{"mimeType":"image/jpeg","data":Jpeg}}})
+            }
+        }
+    }
+    fn ImageInterval(self) -> Duration {
+        match self {
+            Self::OpenAi => Duration::from_millis(200),
+            Self::Gemini => Duration::from_secs(1),
+        }
+    }
     fn DefaultVoice(self) -> &'static str {
         match self {
             Provider::OpenAi => "marin",
@@ -420,6 +437,7 @@ struct Session<'a> {
     Pending: Value,
     Ended: u64,
     InputBytes: u64,
+    LastImage: Option<Instant>,
     OutputBytes: u64,
 }
 
@@ -572,6 +590,18 @@ impl Session<'_> {
     }
     async fn Listen(&mut self, Inbound: Inbound) -> Result<()> {
         match Inbound {
+            Inbound::Image(Picture) => {
+                let Now = Instant::now();
+                if Now >= Picture.Until
+                    || self
+                        .LastImage
+                        .is_some_and(|At| Now.duration_since(At) < self.Provider.ImageInterval())
+                {
+                    return Ok(());
+                }
+                self.LastImage = Some(Now);
+                self.Send(self.Provider.Image(&Picture.Jpeg)).await
+            }
             Inbound::Audio(Pcm) => {
                 self.InputBytes += Pcm.len() as u64;
                 let Rate = self.Provider.Rates().0;
@@ -654,6 +684,7 @@ impl RealtimeVoice {
             Pending: Value::Null,
             Ended: 0,
             InputBytes: 0,
+            LastImage: None,
             OutputBytes: 0,
         };
         loop {
@@ -814,6 +845,21 @@ impl CapabilityDriver for RealtimeVoice {
 
 #[cfg(test)]
 mod Tests {
+    #[test]
+    fn ImagesUseTheCurrentVoiceConnectionWithoutOpeningAResponse() {
+        let A = super::Provider::OpenAi.Image("sample");
+        assert_eq!(A["type"], "conversation.item.create");
+        assert_eq!(A["item"]["content"][0]["type"], "input_image");
+        assert_eq!(
+            A["item"]["content"][0]["image_url"],
+            "data:image/jpeg;base64,sample"
+        );
+        let B = super::Provider::Gemini.Image("sample");
+        assert_eq!(B["realtimeInput"]["video"]["data"], "sample");
+        assert_eq!(B["realtimeInput"]["video"]["mimeType"], "image/jpeg");
+        assert!(super::Provider::Gemini.ImageInterval() >= std::time::Duration::from_secs(1));
+    }
+
     use super::*;
 
     #[test]

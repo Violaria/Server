@@ -67,3 +67,28 @@ fn UnpricedUnitsAndPartialObservationsRemainUnknown() {
     All.push(Eur);
     assert_eq!(Estimate(&All, &Usage).len(), 2);
 }
+
+#[test]
+fn AbsentFreeMetricDoesNotInventUsageOrHideMissingCharges() {
+    let Output = Price("Output", "Token", "0.01");
+    let Input = Price("Input", "Token", "0.02");
+    let Free = Price("Optional", "Question", "0.000");
+    let mut Prices = vec![Input, Output, Free.clone()];
+    let Usage = Usage();
+    let Cost = Estimate(&Prices, &Usage).remove(0);
+    assert_eq!(Cost.Provenance, "Estimated");
+    assert_eq!(Cost.Amount.as_deref(), Some("2.2"));
+    assert_eq!(Cost.Prices.len(), 3);
+    assert_eq!(Cost.Lines.unwrap().len(), 2);
+    assert!(Cost.MissingMetrics.unwrap().is_empty());
+    assert_eq!(Estimate(&Prices, &Partial(&Usage))[0].Provenance, "Partial");
+    Prices[2] = Price("Optional", "Question", "0.01");
+    assert_eq!(Estimate(&Prices, &Usage)[0].Provenance, "Partial");
+    Prices[2] = Price("Output", "Question", "0");
+    assert_eq!(Estimate(&Prices, &Usage)[0].Provenance, "Partial");
+    Prices[2] = Price("Optional", "Token", "0");
+    Prices[0].ExcludeMetrics = Some(vec!["Optional".into()]);
+    assert_eq!(Estimate(&Prices, &Usage)[0].Provenance, "Partial");
+    let Empty = serde_json::from_value(json!({"Quantities":[]})).unwrap();
+    assert_eq!(Estimate(&[Free], &Empty)[0].Provenance, "Unavailable");
+}

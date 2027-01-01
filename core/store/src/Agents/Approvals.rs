@@ -49,9 +49,6 @@ impl Store {
     ) -> Result<AgentApprovalView> {
         let Decision = Request.Decision.as_str();
         let PreviewDigest = Request.PreviewDigest.as_deref();
-        if !["Approve", "Deny"].contains(&Decision) {
-            return Err(Fault::New("Approval.Decision", "Expected approve or deny"));
-        }
         let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         SessionTransaction(&mut Transaction, Session, false).await?;
         let ExecutionView =
@@ -70,24 +67,16 @@ impl Store {
         let Row = sqlx::query("SELECT a.* FROM AgentApprovals a JOIN AgentExecutions e ON e.Id=a.ExecutionId AND e.AgentId=a.AgentId AND e.SessionId=a.SessionId AND e.Epoch=a.Epoch WHERE a.Id=? AND a.SessionId=? AND a.AgentId=? AND a.ExecutionId=? AND a.State='Pending' AND a.Consumed=0 AND NOT EXISTS(SELECT 1 FROM AgentStopIntents WHERE ExecutionId=e.Id) AND (e.State='Running' OR EXISTS(SELECT 1 FROM AgentApprovalTurns t WHERE t.ExecutionId=e.Id AND t.CallId=a.CallId))")
             .bind(Id).bind(Session).bind(Agent).bind(Execution).fetch_optional(&mut **Transaction).await.map_err(Database)?.ok_or_else(|| Fault::New("Approval.Expired", "Approval no longer belongs to this live execution"))?;
         let mut Value = View(&Row)?;
-        if Decision == "Approve"
-            && Value
-                .Preview
-                .as_ref()
-                .is_some_and(|Preview| Some(Preview.Digest()) != PreviewDigest)
-        {
-            return Err(Fault::New(
-                "Approval.PreviewMismatch",
-                "Approval must acknowledge the displayed preview digest",
-            ));
-        }
+        let Status = crate::ApprovalModes::CheckDecision(
+            &mut Transaction,
+            Id,
+            Decision,
+            Value.Preview.as_ref(),
+            PreviewDigest,
+        )
+        .await?;
         let Suggestion = Value.SuggestedRules.take();
-        Value.Status = if Decision == "Approve" {
-            "Approved"
-        } else {
-            "Denied"
-        }
-        .into();
+        Value.Status = Status.into();
         Value.Decider = crate::ApprovalModes::ManualDecider()?;
         sqlx::query(
             "UPDATE ExecutionApprovals SET Decider=?,State=? WHERE OwnerKind='Agent' AND Id=?",

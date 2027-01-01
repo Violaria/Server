@@ -9,6 +9,7 @@ fn Config(Root: &std::path::Path) -> HostConfig {
     HostConfig {
         DisplayName: "Test Host".into(),
         SessionCron: None,
+        TimeZone: None,
         Intervals: Default::default(),
         CapabilityDescription: None,
         Jobs: None,
@@ -209,6 +210,7 @@ async fn AcceptedRequestIsReturnedBeforeReboundWorkspaceValidation() {
         .await
         .unwrap();
     let Request = RunRequest {
+        TimeZone: None,
         CompactionWindow: None,
         Controls: None,
         Compaction: None,
@@ -255,6 +257,7 @@ async fn AcceptedRequestIsReturnedBeforeReboundWorkspaceValidation() {
             &Session.Id,
             "same",
             RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,

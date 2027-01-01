@@ -53,8 +53,6 @@ pub struct JobConfig {
     /// Phone inventory is opt-in even when remote commands are enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ListPhonesDescription: Option<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub PhoneDescriptions: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub PhoneReadouts: Vec<PhoneReadoutGrant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,11 +67,6 @@ impl JobConfig {
             self.MaxRunningPerPrincipal,
         )?;
         if self.PhoneReadouts.iter().any(|Grant| !Grant.Valid())
-            || self.PhoneDescriptions.iter().any(|(Name, Description)| {
-                Phones::Action(Name).is_none()
-                    || Description.trim().is_empty()
-                    || Description.len() > crate::Limits::DescriptionBytes
-            })
             || self.Descriptions.len() != 3
             || self.Terminal.as_ref().is_some_and(|Terminal| {
                 Terminal.InteractionDescription.trim().is_empty()
@@ -1139,7 +1132,6 @@ impl JobManager {
             .collect();
         // Enabling phone inventory must not invalidate existing job snapshots.
         let PhoneDescription = Config.ListPhonesDescription.take();
-        let Actions = std::mem::take(&mut Config.PhoneDescriptions);
         let Identity = json!({"Version":"armillaryJobs","Config":Config,"Executors":Executors});
         let ImplementationDigest =
             Digest(&ArmillaryServerPorts::StableJson::ToVec(&Identity).expect("JSON"));
@@ -1226,7 +1218,9 @@ impl JobManager {
                 self.InteractionSpec(&Terminal.InteractionDescription, &ImplementationDigest),
             );
         }
-        Tools.extend(Phones::Specs(&Actions));
+        if PhoneDescription.is_some() {
+            Tools.extend(Phones::Specs(&Phones::Descriptions()));
+        }
         if let Some(Description) = &PhoneDescription {
             Tools.push(ToolSpec {
                 Freeform: None,
@@ -1272,10 +1266,10 @@ impl JobManager {
     }
     async fn PhoneList(&self, Context: &SessionContext) -> Result<Value> {
         let Phones: Vec<_> = self
-            .AuthorizedPhones(Context, ListPhones, Phones::Interest::List, false)
+            .AuthorizedPhones(Context, ListPhones, Phones::Interest::List, false, None)
             .await?
             .into_iter()
-            .map(|(_, Phone, _)| Phone)
+            .map(|(_, Phone, _, _)| Phone)
             .collect();
         Ok(json!({"Phones":Phones}))
     }
@@ -1285,7 +1279,8 @@ impl JobManager {
         Tool: &str,
         Interest: Phones::Interest<'_>,
         Visual: bool,
-    ) -> Result<Vec<(String, PhoneView, Option<u64>)>> {
+        Required: Option<&ArmillaryProtocol::PhoneAction>,
+    ) -> Result<Vec<(String, PhoneView, Option<u64>, String)>> {
         use crate::DeviceGrants::DeviceGrants;
         let Recipe = &Context.Snapshot.Recipe;
         let Frozen = DeviceGrants::Of(Recipe);
@@ -1314,28 +1309,39 @@ impl JobManager {
         {
             return Ok(vec![]);
         }
-        if Visual || Tool == "PhoneScreenshot" {
-            let Some(Target) = CapabilityRouting::PhoneVision::Granted(&Context.Snapshot, &Current)
-            else {
-                return Ok(vec![]);
-            };
-            for (Kind, Id, Revision) in [
-                (
-                    "CapabilityBindings",
-                    &Target.Binding.Id,
-                    Target.Binding.Revision,
-                ),
-                ("Instances", &Target.Instance.Id, Target.Instance.Revision),
-                (
-                    "Capabilities",
-                    &Target.Capability.Id,
-                    Target.Capability.Revision,
-                ),
-            ] {
-                if self.Store.LatestConfig(Kind, Id).await?.Revision != Revision {
-                    return Ok(vec![]);
-                }
-            }
+        if Current
+            .Permissions
+            .RequireApproval
+            .iter()
+            .any(|N| N == Tool)
+            && !Recipe.Permissions.RequireApproval.iter().any(|N| N == Tool)
+        {
+            return Err(Fault::New(
+                "Phone.Denied",
+                "Current permissions require new approval. Start a new session.",
+            ));
+        }
+        if let Some(Name) = Required.map(Phones::PermissionTool).transpose()?
+            && [Recipe, &Current].iter().any(|R| {
+                let P = &R.Permissions;
+                !P.AllowedTools.iter().any(|N| N == Name)
+                    || (P.RequireApproval.iter().any(|N| N == Name)
+                        && !P.RequireApproval.iter().any(|N| N == Tool))
+            })
+        {
+            return Err(Fault::New(
+                "Phone.Denied",
+                format!("Missing current recipe permission for {Name}"),
+            ));
+        }
+        // The recipe grants a binding by ID. Republishing that binding or its
+        // instance does not change a running session's frozen destination.
+        // Grants for individual image recipients still pin exact revisions.
+        if Visual && !CapabilityRouting::ScreenLocator::Granted(&Context.Snapshot, &Current) {
+            return Err(Fault::New(
+                "Phone.Denied",
+                "Current recipe does not authorize the session vision binding.",
+            ));
         }
         let Live = DeviceGrants::Of(&Current);
         let Caller = self.Store.RunDispatchCaller(&Context.RunId).await?;
@@ -1359,7 +1365,12 @@ impl JobManager {
                     self.PhoneChanges
                         .Follow(Context, Caller.Owner(), Tool, &R, &View);
                 }
-                Some((R.Device, View, (!R.Legacy).then_some(R.BindingRevision)))
+                Some((
+                    R.Device,
+                    View,
+                    (!R.Legacy).then_some(R.BindingRevision),
+                    Caller.Owner().to_owned(),
+                ))
             })
             .collect();
         Ok(Phones)
@@ -1560,10 +1571,18 @@ impl ToolHost for JobTools {
             return Jobs.Prepare(Context, &Request).await.map(Some);
         }
         if let Some(Jobs) = &self.Jobs
-            && Jobs.Config.PhoneDescriptions.contains_key(&Call.Name)
+            && Jobs.Config.ListPhonesDescription.is_some()
+            && Phones::Known(&Call.Name)
         {
             self.ValidateFor(Context, Call)?;
-            let (_, Request) = Jobs.CheckPhone(Context, Call).await?;
+            if Call.Name == "PhoneObserve" {
+                return Ok(None);
+            }
+            let Request = if Call.Name == "ScreenStep" {
+                Jobs.StepPreview(Context, Call).await?
+            } else {
+                Jobs.CheckPhone(Context, Call, None).await?.1
+            };
             return Ok(Phones::Preview(&Request, Call));
         }
         if matches!(Call.Name.as_str(), ListDevices | ListPhones) && self.Jobs.is_some() {
@@ -1601,7 +1620,8 @@ impl ToolHost for JobTools {
             };
         }
         if let Some(Jobs) = &self.Jobs
-            && Jobs.Config.PhoneDescriptions.contains_key(&Call.Name)
+            && Jobs.Config.ListPhonesDescription.is_some()
+            && Phones::Known(&Call.Name)
         {
             self.ValidateFor(Context, Call)?;
             return Box::pin(Jobs.PhoneTool(Context, Call, Preview, &self.Capabilities, Events))
@@ -1637,7 +1657,7 @@ impl ToolHost for JobTools {
                     "StartJob requires prepared invocation",
                 ));
             }
-            if Jobs.Config.PhoneDescriptions.contains_key(&Call.Name) {
+            if Jobs.Config.ListPhonesDescription.is_some() && Phones::Known(&Call.Name) {
                 self.ValidateFor(Context, Call)?;
                 return Err(Fault::New(
                     "Tool.InvalidPreview",

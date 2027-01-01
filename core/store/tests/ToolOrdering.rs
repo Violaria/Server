@@ -98,6 +98,21 @@ impl Default for Tools {
 #[async_trait]
 impl ToolHost for Tools {
     async fn Prepare(&self, _: &SessionContext, Call: &ToolCall) -> Result<Option<ToolPreview>> {
+        if Call.Arguments["Mode"] == "Message" {
+            let Phone = PhonePlan {
+                PhoneId: "a".repeat(64),
+                Package: "example.chat".into(),
+                Action: PhoneAction::SendMessage,
+                BindingDigest: "b".repeat(64),
+                BindingRevision: Some(1),
+                ReviewId: Some("01234567-0123-4567-89ab-0123456789ab".into()),
+            };
+            return Ok(Some(ToolPreview::Phone(PhoneToolPreview {
+                Kind: "Phone".into(),
+                Digest: ArmillaryServerPorts::StableJson::Digest(&json!(Phone)),
+                Phone,
+            })));
+        }
         Ok((Call.Arguments["Mode"]=="Prepared").then(||ArmillaryServerPorts::FilePreview(FileChangePreview{
             Path:"proof.txt".into(),Operation:"Create".into(),BeforeVersion:"Missing".into(),BeforeSha256:String::new(),AfterSha256:ArmillaryServerPorts::Digest(b"proof"),BeforeSize:"0".into(),AfterSize:"5".into(),Diff:"--- /dev/null\n+++ b/proof.txt\n@@ -0,0 +1,1 @@\n+proof\n\\ No newline at end of file\n".into()
         })))
@@ -110,7 +125,16 @@ impl ToolHost for Tools {
         Events: &dyn EventSink,
     ) -> Result<ToolResult> {
         let mut Result = self.Invoke(Context, Call, Events).await?;
-        if let Some(Preview) = Preview {
+        if let Some(Preview @ ToolPreview::Phone(_)) = Preview {
+            Result.Receipt = Some(EffectReceipt::Phone(PhoneEffectReceipt {
+                Kind: "Phone".into(),
+                Phone: PhoneReceipt {
+                    Preview: Preview.clone(),
+                    Applied: true,
+                    Verified: true,
+                },
+            }));
+        } else if let Some(Preview) = Preview {
             Result.Receipt = Some(
                 FileChangeReceipt {
                     Preview: Preview.clone(),
@@ -224,6 +248,7 @@ impl Harness {
                 "s",
                 "k",
                 &RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -681,6 +706,7 @@ async fn ActualProcessExitKeepsRejectionBeforeOrderedMessageCompletion() {
                 "s",
                 "k",
                 &RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -878,4 +904,109 @@ async fn PreparedDenialNeedsNoDigestAndNeverDispatches() {
             .iter()
             .all(|Event| Event.Type != "Tool.Intent")
     );
+}
+
+#[tokio::test]
+async fn MessageReviewRequiresAnotherExplicitDecisionAfterTheInterval() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, true).await;
+    let Task = Harness.Start(
+        Tools.clone(),
+        vec![vec![Call("Review", "Effect", "Message")]],
+    );
+    let Approval = Harness.Approval("Review").await;
+    let Preview = Approval.Preview.as_ref().unwrap();
+    let Reopened = Store::Open(Harness._Dir.path()).await.unwrap();
+    assert_eq!(
+        Reopened
+            .DecidePreparedApproval(&Approval.Id, "Approve", Some(Preview.Digest()))
+            .await
+            .unwrap_err()
+            .Code,
+        "Approval.ReviewPending"
+    );
+    drop(Reopened);
+    // The process owning this live run also owns its approval wakeup.
+    let Approve = || {
+        Harness
+            .Store
+            .DecidePreparedApproval(&Approval.Id, "Approve", Some(Preview.Digest()))
+    };
+    tokio::time::sleep(Duration::from_secs(LimitSensitiveReviewSeconds)).await;
+    assert_eq!(Harness.Approval("Review").await.Id, Approval.Id);
+    assert!(Tools.Log.lock().unwrap().is_empty());
+    assert_eq!(
+        Harness
+            .Store
+            .DecidePreparedApproval(&Approval.Id, "Approve", Some("wrong"))
+            .await
+            .unwrap_err()
+            .Code,
+        "Approval.PreviewMismatch"
+    );
+    Approve().await.unwrap();
+    Task.await.unwrap().unwrap();
+    assert_eq!(
+        Harness.Results().await[0]
+            .Receipt
+            .as_ref()
+            .unwrap()
+            .Preview(),
+        Preview
+    );
+    assert_eq!(Approve().await.unwrap_err().Code, "Approval.Expired");
+}
+
+#[tokio::test]
+async fn MessageReviewMayBeDeniedImmediatelyWithoutADigest() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, true).await;
+    let Task = Harness.Start(
+        Tools.clone(),
+        vec![vec![Call("Review", "Effect", "Message")]],
+    );
+    let Approval = Harness.Approval("Review").await;
+    assert!(Approval.SuggestedRules.is_none());
+    assert_eq!(
+        Harness
+            .Store
+            .DecideApproval(&Approval.Id, "Deny")
+            .await
+            .unwrap()
+            .Status,
+        "Denied"
+    );
+    Task.await.unwrap().unwrap();
+    assert!(Tools.Log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn UpgradeStartsOneReviewForPendingMessagesAndBlocksUnsafeRollback() {
+    let Tools = Tools::default();
+    let Harness = Harness::New(&Tools, true).await;
+    let Database = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(Harness._Dir.path().join("armillarium.sqlite3")),
+    )
+    .await
+    .unwrap();
+    let Rollback = include_str!("../schema/rollback/67-ApprovalReview.sql");
+    sqlx::raw_sql(Rollback).execute(&Database).await.unwrap();
+    let Call = Call("Review", "Effect", "Message");
+    let Preview = Tools.Prepare(&Harness.Context, &Call).await.unwrap();
+    let mut Body = json!(Call);
+    Body["Preview"] = json!(Preview);
+    sqlx::query("INSERT INTO ExecutionApprovals(OwnerKind,Id,SessionId,RunId,CallId,Body,State) VALUES('Run','review','s',?,'Review',?,'Pending')")
+        .bind(&Harness.Context.RunId).bind(Body.to_string()).execute(&Database).await.unwrap();
+    let Started = chrono::Utc::now().timestamp_millis();
+    let Read = || {
+        sqlx::query_scalar::<_, i64>("SELECT RequestedMs FROM ExecutionApprovals WHERE Id='review'")
+            .fetch_one(&Database)
+    };
+    Store::Open(Harness._Dir.path()).await.unwrap();
+    let Timestamp = Read().await.unwrap();
+    assert!(Timestamp >= Started);
+    assert!(sqlx::raw_sql(Rollback).execute(&Database).await.is_err());
+    Store::Open(Harness._Dir.path()).await.unwrap();
+    assert_eq!(Read().await.unwrap(), Timestamp);
 }

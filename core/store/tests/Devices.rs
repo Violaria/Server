@@ -154,7 +154,7 @@ async fn ACredentialIsRevokedOnRejoiningRevokingAndDeleting() {
     let Id = Store
         .JoinDevice(
             "p",
-            &Joining("LILIES", None),
+            &Joining("WORKSTATION", None),
             Some(Credential("aaaaaaaaaaaa")),
             90,
         )
@@ -171,7 +171,7 @@ async fn ACredentialIsRevokedOnRejoiningRevokingAndDeleting() {
     Store
         .JoinDevice(
             "p",
-            &Joining("LILIES", Some(&Id)),
+            &Joining("WORKSTATION", Some(&Id)),
             Some(Credential("bbbbbbbbbbbb")),
             90,
         )
@@ -203,7 +203,7 @@ async fn ACredentialIsRevokedOnRejoiningRevokingAndDeleting() {
     Store
         .JoinDevice(
             "p",
-            &Joining("LILIES", Some(&Id)),
+            &Joining("WORKSTATION", Some(&Id)),
             Some(Credential("cccccccccccc")),
             90,
         )
@@ -241,7 +241,7 @@ async fn ACredentialIsRevokedOnRejoiningRevokingAndDeleting() {
 async fn AFolderWithoutSessionsIsForgottenAndOneWithSessionsIsInUse() {
     let Dir = tempfile::tempdir().unwrap();
     let Store = Store::Open(Dir.path()).await.unwrap();
-    let DeviceId = Join(&Store, "p", "LILIES").await;
+    let DeviceId = Join(&Store, "p", "WORKSTATION").await;
     let DeviceId = DeviceId.as_str();
     Store
         .OpenFolder(
@@ -347,7 +347,7 @@ async fn SchemaStepNumbersDevicesThatShareANameAndKeepsNamesUnique() {
             ('p','p','Active','{\"Scopes\":[\"Sessions:Read\",\"Sessions:Write\"],\"Grants\":{\"Models\":{\"Kind\":\"All\"},\"Recipes\":{\"Kind\":\"All\"},\"Workspaces\":{\"Kind\":\"All\"}}}'),
             ('r','r','Active','{\"Scopes\":[\"Models:Read\"],\"Grants\":{\"Models\":{\"Kind\":\"All\"},\"Recipes\":{\"Kind\":\"All\"},\"Workspaces\":{\"Kind\":\"All\"}}}');
         INSERT INTO PrincipalKeys(KeyId,PrincipalId,Name,Verifier,Access) VALUES
-            ('kkkkkkkkkkkk','p','Lilies','v','{\"Scopes\":[\"Sessions:Write\"],\"Grants\":{\"Models\":{\"Kind\":\"All\"},\"Recipes\":{\"Kind\":\"All\"},\"Workspaces\":{\"Kind\":\"All\"}}}');
+            ('kkkkkkkkkkkk','p','Workstation','v','{\"Scopes\":[\"Sessions:Write\"],\"Grants\":{\"Models\":{\"Kind\":\"All\"},\"Recipes\":{\"Kind\":\"All\"},\"Workspaces\":{\"Kind\":\"All\"}}}');
         PRAGMA user_version=36;",
     )
     .execute(&Pool)
@@ -431,6 +431,12 @@ async fn PhoneIdentitiesBelongToOneNodeAndEnrollment() {
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Db = Connect(Dir.path()).await;
     sqlx::raw_sql(concat!(
+        include_str!("../schema/rollback/67-ApprovalReview.sql"),
+        "\n",
+        include_str!("../schema/rollback/66-DeviceScreens.sql"),
+        "\n",
+        include_str!("../schema/rollback/65-ScreenConfigurations.sql"),
+        "\n",
         include_str!("../schema/rollback/64-MemoryEntryStates.sql"),
         "\n",
         include_str!("../schema/rollback/63-FolderUnmount.sql"),
@@ -791,4 +797,157 @@ async fn DiscoveryOnlyListsAnOptedInOnlineNodeOfTheCaller() {
     drop(Link);
     assert!(Store.PhoneCandidates("p").await.unwrap().is_empty());
     assert!(Store.DiscoveryNodes("p").await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn ScreenConfigurationIsScopedVersionedAndBlockedDuringControl() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Db = Connect(Dir.path()).await;
+    sqlx::query("INSERT INTO Phones(PrincipalId,PhoneId,Revision,State,Control) VALUES('owner','target',1,'Active','Ready')").execute(&Db).await.unwrap();
+    let Draft: ScreenConfiguration = serde_json::from_value(serde_json::json!({
+        "TargetId":"target","BindingRevision":1,"Revision":0,"Name":"Lab",
+        "Source":{"Driver":"Picture","Endpoint":"a","Settings":{}},
+        "Input":{"Driver":"Pointer","Endpoint":"b","Settings":{}},"Extras":[]
+    }))
+    .unwrap();
+    assert!(Store.ConfigureScreen("other", Draft.clone()).await.is_err());
+    let Saved = Store.ConfigureScreen("owner", Draft.clone()).await.unwrap();
+    assert_eq!(Saved.Revision, 1);
+    assert!(Store.ConfigureScreen("owner", Draft).await.is_err());
+    assert!(
+        Store
+            .ScreenConfiguration("other", "target", 1)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        Store
+            .ScreenConfiguration("owner", "target", 2)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let Loaded = Store
+        .ScreenConfiguration("owner", "target", 1)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(Loaded, Saved);
+    sqlx::query("UPDATE Phones SET LeaseOwner='running'")
+        .execute(&Db)
+        .await
+        .unwrap();
+    assert!(
+        Store
+            .ConfigureScreen("owner", Loaded.clone())
+            .await
+            .is_err()
+    );
+    sqlx::query("UPDATE Phones SET LeaseOwner=NULL, Outcome='Unknown'")
+        .execute(&Db)
+        .await
+        .unwrap();
+    assert!(
+        Store
+            .ConfigureScreen("owner", Loaded.clone())
+            .await
+            .is_err()
+    );
+    sqlx::query("UPDATE Phones SET Outcome='Confirmed'")
+        .execute(&Db)
+        .await
+        .unwrap();
+    assert_eq!(
+        Store
+            .ConfigureScreen("owner", Loaded)
+            .await
+            .unwrap()
+            .Revision,
+        2
+    );
+}
+
+#[tokio::test]
+async fn ScreensAreScopedToBothDevicesAndClaimSourcesExclusively() {
+    use ArmillaryProtocol::{ScreenAssignment, ScreenRead};
+    let Directory = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Directory.path()).await.unwrap();
+    let Node = Join(&Store, "owner", "Capture").await;
+    let Receiver = Store.RegisterScreenDevice("owner", "Test").await.unwrap();
+    let Other = Join(&Store, "other", "Hidden").await;
+    let Registration = uuid::Uuid::new_v4().to_string();
+    let mut Report = PhoneCapabilities(&Registration);
+    Report.ScreenRegistration = Some(Registration.clone());
+    Store
+        .RecordCapabilities(&Node, &Report, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        Store.ScreenRegistration("owner", &Node).await.unwrap(),
+        Registration
+    );
+    assert!(Store.ScreenRegistration("other", &Node).await.is_err());
+    let Choice:ScreenAssignment=serde_json::from_value(serde_json::json!({
+        "DeviceId":Receiver.Id,"NodeId":Node,
+        "Configuration":{"TargetId":"screen-new","BindingRevision":1,"Revision":0,"Name":"First",
+        "Source":{"Driver":"Picture","Endpoint":"one","Settings":{}},"Input":{"Driver":"Pointer","Endpoint":"mouse","Settings":{}},"Extras":[]}
+    })).unwrap();
+    let Save = |Choice| Store.AssignScreen("owner", Choice, &Registration);
+    let mut Foreign = Choice.clone();
+    Foreign.DeviceId = Other;
+    assert!(Save(Foreign).await.is_err());
+    assert!(
+        Store
+            .AssignScreen("owner", Choice.clone(), "stale")
+            .await
+            .is_err()
+    );
+    let First = Save(Choice.clone()).await.unwrap();
+    assert!(Save(Choice.clone()).await.is_err());
+    let mut Second = Choice;
+    Second.Configuration.Name = "Second".into();
+    Second.Configuration.Source.Endpoint = "two".into();
+    let Second = Save(Second).await.unwrap();
+    assert_ne!(First.Configuration.TargetId, Second.Configuration.TargetId);
+    assert_eq!(Store.ScreenTargets("owner").await.unwrap().Targets.len(), 2);
+    assert!(
+        Store
+            .ScreenTargets("other")
+            .await
+            .unwrap()
+            .Targets
+            .is_empty()
+    );
+    let Read = ScreenRead {
+        TargetId: First.Configuration.TargetId.clone(),
+        Revision: 1,
+        BindingRevision: 1,
+    };
+    assert_eq!(Store.ScreenAssignment("owner", &Read).await.unwrap(), First);
+    let mut Moved = First.clone();
+    Moved.DeviceId = Node.clone();
+    assert_eq!(Save(Moved).await.unwrap().Configuration.Revision, 2);
+    assert!(Store.ScreenAssignment("owner", &Read).await.is_err());
+    assert!(Save(First).await.is_err());
+    assert!(Store.RemoveScreen("owner", &Read).await.is_err());
+    assert!(
+        Store
+            .ForgetScreenDevice("owner", &Receiver.Id)
+            .await
+            .is_err()
+    );
+    let Remove = ScreenRead {
+        TargetId: Second.Configuration.TargetId,
+        Revision: 1,
+        BindingRevision: 1,
+    };
+    assert!(Store.RemoveScreen("other", &Remove).await.is_err());
+    Store.RemoveScreen("owner", &Remove).await.unwrap();
+    Store
+        .ForgetScreenDevice("owner", &Receiver.Id)
+        .await
+        .unwrap();
+    assert_eq!(Store.ScreenTargets("owner").await.unwrap().Targets.len(), 1);
 }

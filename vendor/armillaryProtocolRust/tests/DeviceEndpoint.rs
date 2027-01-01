@@ -4,12 +4,7 @@ use serde_json::json;
 #[test]
 fn AddressesPreservePortsAndNeverGuessProxyMode() {
     for (Text, Host, Port, Carrier) in [
-        (
-            "192.168.10.100:8643",
-            "192.168.10.100",
-            8643,
-            DeviceCarrier::Tcp,
-        ),
+        ("192.0.2.42:8643", "192.0.2.42", 8643, DeviceCarrier::Tcp),
         (
             "203.0.113.10:18643",
             "203.0.113.10",
@@ -172,11 +167,11 @@ fn SavedTrustCannotTurnOffDirectDnsChecks() {
     assert!(Profile.Validate().is_err());
     Profile.Address.Carrier = DeviceCarrier::WebSocket;
     Profile.Validate().unwrap();
-    Profile.Address = DeviceEndpointAddress::Parse("192.168.10.100:8643").unwrap();
+    Profile.Address = DeviceEndpointAddress::Parse("192.0.2.42:8643").unwrap();
     Profile.Validate().unwrap();
     Profile.Address.Host = "127.1".into();
     assert!(Profile.Validate().is_err());
-    Profile.Address.Host = "192.168.10.100".into();
+    Profile.Address.Host = "192.0.2.42".into();
     Profile.Trust.MlDsa65.pop();
     assert!(Profile.Validate().is_err());
 }

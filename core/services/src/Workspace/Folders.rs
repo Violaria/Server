@@ -483,6 +483,7 @@ impl Devices {
             return Outcome::Offline;
         }
         let Recall = Call.Kind == DeviceCallKind::Recall;
+        let Bounded = Recall || Call.Kind == DeviceCallKind::Screen;
         let Id = Call.Id.clone();
         let (Reply, mut Answer) = oneshot::channel();
         let mut Online = {
@@ -553,7 +554,7 @@ impl Devices {
             Reply = &mut Answer => Reply.map_or(Outcome::Lost, |Reply| Outcome::Reply(Box::new(Reply))),
             _ = &mut Cancelled => Outcome::Cancelled,
             _ = &mut Gone => Outcome::Lost,
-            _ = tokio::time::sleep(Duration::from_secs(3)), if Recall => Outcome::Lost,
+            _ = tokio::time::sleep(Duration::from_secs(3)), if Bounded => Outcome::Lost,
         };
         if let Some(Line) = self.Lock().get_mut(Device) {
             Line.Pending.remove(&Id);

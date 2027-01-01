@@ -60,18 +60,24 @@ impl Store {
     }
     /// Applies `input` to the memo of the workspace `session` works in, within
     /// one transaction, and announces the new revision as an event of `run`. A quote names a person's
-    /// message of the Session, whose text is copied as it stands.
+    /// message of the Session, whose text is copied as it stands; a quote that names
+    /// none is left out and returned beside the memo, and the rest of the update applies.
     pub async fn UpdateTaskMemo(
         &self,
         Session: &str,
         Run: &str,
         Call: &str,
         Input: &TaskMemoInput,
-    ) -> Result<TaskMemo> {
+    ) -> Result<(TaskMemo, Vec<String>)> {
         let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         let mut Quotes = Vec::new();
+        let mut Dropped = Vec::new();
         for Named in Input.Quote.iter().flatten() {
-            Quotes.push(Quoted(&mut Transaction, Session, Named).await?);
+            match Quoted(&mut Transaction, Session, Named).await {
+                Ok(Quote) => Quotes.push(Quote),
+                Err(Error) if Error.Code == "TaskMemo.Quote" => Dropped.push(Named.clone()),
+                Err(Error) => return Err(Error),
+            }
         }
         let Current = Latest(&mut Transaction, Session).await?;
         let Memo = Apply(Current, Input, Quotes)?;
@@ -95,6 +101,6 @@ impl Store {
         )
         .await?;
         Transaction.Commit().await.map_err(Database)?;
-        Ok(Memo)
+        Ok((Memo, Dropped))
     }
 }

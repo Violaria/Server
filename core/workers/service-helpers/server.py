@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Explicit read-only helpers migrated from the operator's deployed tool sources.
 
-No Letta service, source evaluation, ambient timezone or model-supplied endpoint.
+No Letta service, source evaluation or model-supplied endpoint.
 Run as a pinned MCP stdio server: python3 -u server.py /absolute/config.json.
 """
 
 from contextlib import ExitStack, contextmanager
-from datetime import datetime
 import hashlib
 import ipaddress
 import json
@@ -21,24 +20,12 @@ from tempfile import TemporaryDirectory
 import time
 import urllib.request
 import urllib.parse
-from zoneinfo import ZoneInfo
 
 
 LIMIT = 1_048_576
 VERSIONS = {'2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'}
 MODERN = '2026-07-28'
 DESCRIPTORS = {
-    'getCurrentTime': {
-        'name': 'getCurrentTime',
-        'description': 'Read the current time in the explicitly configured timezone.',
-        'inputSchema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
-        'outputSchema': {
-            'type': 'object',
-            'properties': {'time': {'type': 'string'}, 'timezone': {'type': 'string'}},
-            'required': ['time', 'timezone'],
-            'additionalProperties': False,
-        },
-    },
     'getServerStatus': {
         'name': 'getServerStatus',
         'description': 'Read configured GPU, memory, disk and load observations.',
@@ -471,12 +458,8 @@ def configuration(path):
     if not path.is_absolute() or path.stat().st_size > 65536:
         raise ValueError('Invalid configuration')
     data = json.loads(path.read_text())
-    if not isinstance(data, dict) or not data or set(data) - {'time', 'host', 'radio', 'operatorTools'}:
+    if not isinstance(data, dict) or not data or set(data) - {'host', 'radio', 'operatorTools'}:
         raise ValueError('Unknown helper configuration')
-    if 'time' in data:
-        if set(data['time']) != {'timezone'}:
-            raise ValueError('Time requires an explicit timezone')
-        ZoneInfo(data['time']['timezone'])
     if 'host' in data:
         host = data['host']
         if (
@@ -555,9 +538,6 @@ def radio_status(config):
 
 
 def invoke(config, name):
-    if name == 'getCurrentTime' and 'time' in config:
-        zone = config['time']['timezone']
-        return {'time': datetime.now(ZoneInfo(zone)).isoformat(timespec='seconds'), 'timezone': zone}
     if name == 'getServerStatus' and 'host' in config:
         return {'observations': [status(command, config['host']) for command in config['host']['commands']]}
     if name == 'getRadioStatus' and 'radio' in config:
@@ -569,7 +549,7 @@ def serve(config):
     revision = None
     enabled = {
         name: DESCRIPTORS[name]
-        for key, name in [('time', 'getCurrentTime'), ('host', 'getServerStatus'), ('radio', 'getRadioStatus')]
+        for key, name in [('host', 'getServerStatus'), ('radio', 'getRadioStatus')]
         if key in config
     }
     operator_config = config.get('operatorTools', {})

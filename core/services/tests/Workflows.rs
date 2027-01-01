@@ -233,6 +233,7 @@ impl Fixture {
                 &Session.Id,
                 &Id(),
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,

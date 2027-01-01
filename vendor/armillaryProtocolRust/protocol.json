@@ -855,6 +855,17 @@
               "$ref": "#/$defs/ProjectFileRequest"
             }
           ]
+        },
+        "TimeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The IANA time zone this Recipe works in, such as America/New_York. The current-time tool uses it before the zone the person reports."
+        },
+        "PhoneLocator": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "description": "Optional alias in CapabilityBindings for locating a visible phone target when the control tree has no match."
         }
       },
       "required": [
@@ -2015,6 +2026,12 @@
         },
         "CompactionWindow": {
           "$ref": "#/$defs/CompactionWindowOverride"
+        },
+        "TimeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The IANA time zone of the client that sends this input, from its system setting."
         }
       },
       "required": [
@@ -5417,6 +5434,12 @@
         "WhenOnline": {
           "type": "boolean",
           "description": "Whether the input waits until the device of the Session's folder is online."
+        },
+        "TimeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The IANA time zone of the client that sends this input, from its system setting."
         }
       },
       "required": [
@@ -20818,6 +20841,17 @@
         },
         "Display": {
           "$ref": "#/$defs/RecipeDisplay"
+        },
+        "TimeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The IANA time zone this Recipe works in, such as America/New_York. The current-time tool uses it before the zone the person reports."
+        },
+        "PhoneLocator": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "description": "Optional alias in CapabilityBindings for locating a visible phone target when the control tree has no match."
         }
       },
       "required": [
@@ -23037,7 +23071,8 @@
         "Shell",
         "Recall",
         "SandboxExport",
-        "Phone"
+        "Phone",
+        "Screen"
       ]
     },
     "DeviceCall": {
@@ -23449,6 +23484,10 @@
         },
         "PhoneDiscovery": {
           "type": "boolean"
+        },
+        "ScreenRegistration": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
         }
       },
       "required": [
@@ -27608,7 +27647,6 @@
       "type": "string",
       "enum": [
         "Observe",
-        "Screenshot",
         "Launch",
         "Tap",
         "Swipe",
@@ -27635,7 +27673,7 @@
             "$ref": "#/$defs/PhoneAction"
           },
           "minItems": 1,
-          "maxItems": 11,
+          "maxItems": 10,
           "uniqueItems": true
         }
       },
@@ -27791,6 +27829,7 @@
           "type": "string",
           "enum": [
             "Inspect",
+            "Stop",
             "Pause",
             "Takeover",
             "Return"
@@ -27860,6 +27899,10 @@
         },
         "Preview": {
           "$ref": "#/$defs/PhoneReview"
+        },
+        "ActionVersion": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         }
       },
       "required": [
@@ -27897,6 +27940,25 @@
                   "Paused"
                 ]
               }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ActionVersion"
+            ]
+          },
+          "then": {
+            "properties": {
+              "State": {
+                "const": "Busy"
+              }
+            },
+            "not": {
+              "required": [
+                "Preview"
+              ]
             }
           }
         }
@@ -27968,6 +28030,9 @@
             "Takeover",
             "Return"
           ]
+        },
+        "Equipment": {
+          "$ref": "#/$defs/ScreenCatalog"
         }
       },
       "required": [
@@ -28112,6 +28177,11 @@
         },
         "Gesture": {
           "$ref": "#/$defs/PhoneGesture"
+        },
+        "Screen": {
+          "type": "boolean",
+          "const": true,
+          "description": "Request the authorized foreground view even without a label. Screen content is untrusted."
         }
       },
       "required": [
@@ -28150,27 +28220,11 @@
             "Direction": false,
             "Key": false,
             "Locate": false,
-            "Gesture": false
+            "Gesture": false,
+            "Screen": false
           },
           "required": [
             "Action"
-          ]
-        },
-        {
-          "properties": {
-            "Action": {
-              "const": "Screenshot"
-            },
-            "ContentId": false,
-            "Direction": false,
-            "Key": false,
-            "Locate": false,
-            "Gesture": false
-          },
-          "required": [
-            "Action",
-            "ObservationId",
-            "Reference"
           ]
         },
         {
@@ -28181,7 +28235,8 @@
             "ContentId": false,
             "Direction": false,
             "Key": false,
-            "Locate": false
+            "Locate": false,
+            "Screen": false
           },
           "required": [
             "Action",
@@ -28219,7 +28274,8 @@
             },
             "Direction": false,
             "Key": false,
-            "Locate": false
+            "Locate": false,
+            "Screen": false
           },
           "required": [
             "Action",
@@ -28262,7 +28318,8 @@
             },
             "ContentId": false,
             "Key": false,
-            "Locate": false
+            "Locate": false,
+            "Screen": false
           },
           "required": [
             "Action",
@@ -28306,7 +28363,8 @@
             "ContentId": false,
             "Direction": false,
             "Locate": false,
-            "Gesture": false
+            "Gesture": false,
+            "Screen": false
           },
           "required": [
             "Action",
@@ -28324,7 +28382,8 @@
             "Direction": false,
             "Key": false,
             "Locate": false,
-            "Gesture": false
+            "Gesture": false,
+            "Screen": false
           },
           "required": [
             "Action",
@@ -28341,7 +28400,8 @@
             "Direction": false,
             "Key": false,
             "Locate": false,
-            "Gesture": false
+            "Gesture": false,
+            "Screen": false
           },
           "required": [
             "Action",
@@ -28358,7 +28418,8 @@
             "Direction": false,
             "Key": false,
             "Locate": false,
-            "Gesture": false
+            "Gesture": false,
+            "Screen": false
           },
           "required": [
             "Action",
@@ -28375,7 +28436,8 @@
             "Direction": false,
             "Key": false,
             "Locate": false,
-            "Gesture": false
+            "Gesture": false,
+            "Screen": false
           },
           "required": [
             "Action",
@@ -28438,6 +28500,12 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
+        },
+        "Screen": {
+          "$ref": "#/$defs/ScreenConfiguration"
+        },
+        "Step": {
+          "$ref": "#/$defs/ScreenStep"
         }
       },
       "required": [
@@ -28458,7 +28526,8 @@
               "const": "Acquire"
             },
             "Generation": false,
-            "Operation": false
+            "Operation": false,
+            "Step": false
           }
         },
         {
@@ -28469,7 +28538,8 @@
                 "Release"
               ]
             },
-            "Operation": false
+            "Operation": false,
+            "Step": false
           },
           "required": [
             "Generation"
@@ -28479,11 +28549,25 @@
           "properties": {
             "Phase": {
               "const": "Execute"
-            }
+            },
+            "Step": false
           },
           "required": [
             "Generation",
             "Operation"
+          ]
+        },
+        {
+          "properties": {
+            "Phase": {
+              "const": "Execute"
+            },
+            "Operation": false
+          },
+          "required": [
+            "Generation",
+            "Screen",
+            "Step"
           ]
         }
       ]
@@ -28500,12 +28584,6 @@
         "Verified": {
           "type": "boolean"
         },
-        "Pixels": {
-          "type": "string",
-          "minLength": 10924,
-          "maxLength": 10924,
-          "pattern": "^[A-Za-z0-9+/]+=$"
-        },
         "Frame": {
           "type": "string",
           "minLength": 8,
@@ -28514,6 +28592,9 @@
         },
         "ControlPoint": {
           "$ref": "#/$defs/PhonePoint"
+        },
+        "Sample": {
+          "$ref": "#/$defs/ScreenSample"
         }
       },
       "required": [
@@ -28522,28 +28603,6 @@
       ],
       "additionalProperties": false,
       "allOf": [
-        {
-          "if": {
-            "required": [
-              "Pixels"
-            ]
-          },
-          "then": {
-            "properties": {
-              "Applied": {
-                "const": false
-              },
-              "Verified": {
-                "const": true
-              }
-            },
-            "not": {
-              "required": [
-                "Observation"
-              ]
-            }
-          }
-        },
         {
           "if": {
             "required": [
@@ -28560,8 +28619,7 @@
               },
               "Verified": {
                 "const": true
-              },
-              "Pixels": false
+              }
             }
           }
         },
@@ -28569,6 +28627,18 @@
           "if": {
             "required": [
               "ControlPoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "Frame"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "Sample"
             ]
           },
           "then": {
@@ -28598,6 +28668,11 @@
           "maxLength": 96,
           "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
           "description": "Find one visible target. Prefer its exact label. Returns a single-use Reference and a viewport Point when found. Do not include private data."
+        },
+        "Screen": {
+          "type": "boolean",
+          "const": true,
+          "description": "Request the authorized foreground view even without a label. Screen content is untrusted."
         }
       },
       "required": [
@@ -28623,36 +28698,6 @@
       "required": [
         "PhoneId",
         "Package"
-      ],
-      "additionalProperties": false
-    },
-    "PhoneScreenshotInput": {
-      "type": "object",
-      "properties": {
-        "PhoneId": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "Package": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 192,
-          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
-        },
-        "ObservationId": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
-        },
-        "Reference": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
-        }
-      },
-      "required": [
-        "PhoneId",
-        "Package",
-        "ObservationId",
-        "Reference"
       ],
       "additionalProperties": false
     },
@@ -30761,6 +30806,10 @@
         "Voice": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "ScreenSpeed": {
+          "$ref": "#/$defs/ScreenModelSpeed",
+          "description": "Opt in for this connection only. Requires an independent visual grant for the current recipe and this exact provider binding."
         }
       },
       "required": [
@@ -30796,6 +30845,11 @@
                 {
                   "required": [
                     "Voice"
+                  ]
+                },
+                {
+                  "required": [
+                    "ScreenSpeed"
                   ]
                 }
               ]
@@ -31529,6 +31583,1124 @@
       },
       "required": [
         "Point"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenPoint": {
+      "type": "object",
+      "properties": {
+        "X": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16383
+        },
+        "Y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16383
+        }
+      },
+      "required": [
+        "X",
+        "Y"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenSpace": {
+      "type": "string",
+      "enum": [
+        "FramePixels",
+        "DevicePixels"
+      ]
+    },
+    "ScreenFrame": {
+      "type": "object",
+      "properties": {
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Space": {
+          "$ref": "#/$defs/ScreenSpace"
+        },
+        "Width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
+        "Height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        }
+      },
+      "required": [
+        "ObservationId",
+        "Number",
+        "Space",
+        "Width",
+        "Height"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenButton": {
+      "type": "string",
+      "enum": [
+        "Left",
+        "Middle",
+        "Right",
+        "X1",
+        "X2"
+      ]
+    },
+    "ScreenContact": {
+      "type": "object",
+      "properties": {
+        "Start": {
+          "$ref": "#/$defs/ScreenPoint"
+        },
+        "End": {
+          "$ref": "#/$defs/ScreenPoint"
+        }
+      },
+      "required": [
+        "Start"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenMove": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Move"
+          ]
+        },
+        "Point": {
+          "$ref": "#/$defs/ScreenPoint"
+        }
+      },
+      "required": [
+        "Kind",
+        "Point"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenClick": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Click"
+          ]
+        },
+        "Point": {
+          "$ref": "#/$defs/ScreenPoint"
+        },
+        "Button": {
+          "$ref": "#/$defs/ScreenButton"
+        }
+      },
+      "required": [
+        "Kind",
+        "Point",
+        "Button"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenDoubleClick": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "DoubleClick"
+          ]
+        },
+        "Point": {
+          "$ref": "#/$defs/ScreenPoint"
+        },
+        "Button": {
+          "$ref": "#/$defs/ScreenButton"
+        }
+      },
+      "required": [
+        "Kind",
+        "Point",
+        "Button"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenDrag": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Drag"
+          ]
+        },
+        "Point": {
+          "$ref": "#/$defs/ScreenPoint"
+        },
+        "End": {
+          "$ref": "#/$defs/ScreenPoint"
+        },
+        "Button": {
+          "$ref": "#/$defs/ScreenButton"
+        },
+        "DurationMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        }
+      },
+      "required": [
+        "Kind",
+        "Point",
+        "End",
+        "Button",
+        "DurationMs"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenLongPress": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "LongPress"
+          ]
+        },
+        "Point": {
+          "$ref": "#/$defs/ScreenPoint"
+        },
+        "DurationMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        }
+      },
+      "required": [
+        "Kind",
+        "Point",
+        "DurationMs"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenScroll": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Scroll"
+          ]
+        },
+        "Point": {
+          "$ref": "#/$defs/ScreenPoint"
+        },
+        "Steps": {
+          "type": "integer",
+          "minimum": -127,
+          "maximum": 127,
+          "not": {
+            "const": 0
+          }
+        }
+      },
+      "required": [
+        "Kind",
+        "Point",
+        "Steps"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenTouch": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Touch"
+          ]
+        },
+        "Contacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenContact"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "DurationMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        }
+      },
+      "required": [
+        "Kind",
+        "Contacts",
+        "DurationMs"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenKey": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Key"
+          ]
+        },
+        "Name": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9]+(\\+[A-Za-z0-9]+){0,5}$"
+        },
+        "Code": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 254
+        }
+      },
+      "required": [
+        "Kind"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "Name"
+          ]
+        },
+        {
+          "required": [
+            "Code"
+          ]
+        }
+      ]
+    },
+    "ScreenType": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Type"
+          ]
+        },
+        "Text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        }
+      },
+      "required": [
+        "Kind",
+        "Text"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenWait": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Wait"
+          ]
+        },
+        "DurationMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30000
+        },
+        "MaximumMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30000
+        }
+      },
+      "required": [
+        "Kind",
+        "DurationMs"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenOpen": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Open"
+          ]
+        },
+        "Application": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        }
+      },
+      "required": [
+        "Kind",
+        "Application"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenSay": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Say"
+          ]
+        },
+        "Text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        }
+      },
+      "required": [
+        "Kind",
+        "Text"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenDone": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string",
+          "enum": [
+            "Done"
+          ]
+        }
+      },
+      "required": [
+        "Kind"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenAction": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ScreenMove"
+        },
+        {
+          "$ref": "#/$defs/ScreenClick"
+        },
+        {
+          "$ref": "#/$defs/ScreenDoubleClick"
+        },
+        {
+          "$ref": "#/$defs/ScreenDrag"
+        },
+        {
+          "$ref": "#/$defs/ScreenLongPress"
+        },
+        {
+          "$ref": "#/$defs/ScreenScroll"
+        },
+        {
+          "$ref": "#/$defs/ScreenTouch"
+        },
+        {
+          "$ref": "#/$defs/ScreenKey"
+        },
+        {
+          "$ref": "#/$defs/ScreenType"
+        },
+        {
+          "$ref": "#/$defs/ScreenWait"
+        },
+        {
+          "$ref": "#/$defs/ScreenOpen"
+        },
+        {
+          "$ref": "#/$defs/ScreenSay"
+        },
+        {
+          "$ref": "#/$defs/ScreenDone"
+        }
+      ]
+    },
+    "ScreenAvailability": {
+      "type": "string",
+      "enum": [
+        "Unavailable",
+        "Ready",
+        "Calibrating",
+        "Disconnected",
+        "Blocked"
+      ]
+    },
+    "ScreenTarget": {
+      "type": "object",
+      "properties": {
+        "TargetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "Kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "Source": {
+          "$ref": "#/$defs/ScreenAvailability"
+        },
+        "Input": {
+          "$ref": "#/$defs/ScreenAvailability"
+        }
+      },
+      "required": [
+        "TargetId",
+        "Kind",
+        "Source",
+        "Input"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenStep": {
+      "type": "object",
+      "properties": {
+        "Version": {
+          "type": "string",
+          "enum": [
+            "1"
+          ]
+        },
+        "TargetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "ConnectionId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Frame": {
+          "$ref": "#/$defs/ScreenFrame"
+        },
+        "Action": {
+          "$ref": "#/$defs/ScreenAction"
+        }
+      },
+      "required": [
+        "Version",
+        "TargetId",
+        "ConnectionId",
+        "Generation",
+        "Frame",
+        "Action"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenMode": {
+      "type": "string",
+      "enum": [
+        "Drive",
+        "Guide",
+        "DryRun",
+        "Background"
+      ]
+    },
+    "ScreenModelSpeed": {
+      "type": "string",
+      "enum": [
+        "Default",
+        "Fastest"
+      ]
+    },
+    "ScreenInputSpeed": {
+      "type": "string",
+      "enum": [
+        "Relaxed",
+        "Balanced",
+        "Fast"
+      ]
+    },
+    "ScreenPhase": {
+      "type": "string",
+      "enum": [
+        "Started",
+        "Step",
+        "Paused",
+        "TakenOver",
+        "Returned",
+        "Ended"
+      ]
+    },
+    "ScreenEvent": {
+      "type": "object",
+      "properties": {
+        "Version": {
+          "type": "string",
+          "enum": [
+            "1"
+          ]
+        },
+        "TargetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "SessionId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Phase": {
+          "$ref": "#/$defs/ScreenPhase"
+        },
+        "Mode": {
+          "$ref": "#/$defs/ScreenMode"
+        },
+        "ModelSpeed": {
+          "$ref": "#/$defs/ScreenModelSpeed"
+        },
+        "InputSpeed": {
+          "$ref": "#/$defs/ScreenInputSpeed"
+        },
+        "Step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "UsedMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "QuotaMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Frame": {
+          "$ref": "#/$defs/ScreenFrame"
+        }
+      },
+      "required": [
+        "Version",
+        "TargetId",
+        "SessionId",
+        "Phase",
+        "Mode",
+        "ModelSpeed",
+        "InputSpeed",
+        "Step",
+        "UsedMs"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenRole": {
+      "type": "string",
+      "enum": [
+        "Source",
+        "Input",
+        "Extra"
+      ]
+    },
+    "ScreenComponent": {
+      "type": "object",
+      "properties": {
+        "Driver": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "Endpoint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "Settings": {
+          "type": "object",
+          "maxProperties": 24,
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 192,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          }
+        }
+      },
+      "required": [
+        "Driver",
+        "Endpoint",
+        "Settings"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenParameter": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "Default": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "Choices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 192,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          },
+          "maxItems": 64,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "Name",
+        "Default",
+        "Choices"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenCapability": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "Value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        }
+      },
+      "required": [
+        "Name",
+        "Value"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenOffering": {
+      "type": "object",
+      "properties": {
+        "Role": {
+          "$ref": "#/$defs/ScreenRole"
+        },
+        "Driver": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "Endpoint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "Title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "Capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenCapability"
+          },
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "Parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenParameter"
+          },
+          "maxItems": 24,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "Role",
+        "Driver",
+        "Endpoint",
+        "Title",
+        "Capabilities",
+        "Parameters"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenConfiguration": {
+      "type": "object",
+      "properties": {
+        "TargetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "Source": {
+          "$ref": "#/$defs/ScreenComponent"
+        },
+        "Input": {
+          "$ref": "#/$defs/ScreenComponent"
+        },
+        "Extras": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenComponent"
+          },
+          "maxItems": 16,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "TargetId",
+        "BindingRevision",
+        "Revision",
+        "Name",
+        "Source",
+        "Input",
+        "Extras"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenScan": {
+      "type": "object",
+      "properties": {
+        "TargetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "TargetId",
+        "BindingRevision"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenProbe": {
+      "type": "object",
+      "properties": {
+        "Registration": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Device": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "DeadlineMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Registration",
+        "Device",
+        "DeadlineMs"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenCatalog": {
+      "type": "object",
+      "properties": {
+        "Items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenOffering"
+          },
+          "maxItems": 96,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "Items"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenDirectory": {
+      "type": "object",
+      "properties": {
+        "Catalog": {
+          "$ref": "#/$defs/ScreenCatalog"
+        },
+        "Configuration": {
+          "$ref": "#/$defs/ScreenConfiguration"
+        }
+      },
+      "required": [
+        "Catalog"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenSample": {
+      "type": "object",
+      "description": "Metadata for a checked, transient viewport. No image bytes or physical display identifiers.",
+      "properties": {
+        "Frame": {
+          "$ref": "#/$defs/ScreenFrame"
+        },
+        "Stable": {
+          "type": "boolean"
+        },
+        "SettledMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3000
+        }
+      },
+      "required": [
+        "Frame",
+        "Stable",
+        "SettledMs"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenRead": {
+      "type": "object",
+      "properties": {
+        "TargetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "BindingRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "TargetId",
+        "BindingRevision",
+        "Revision"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenPicture": {
+      "type": "object",
+      "properties": {
+        "Frame": {
+          "$ref": "#/$defs/ScreenFrame"
+        },
+        "GeometryId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Changed": {
+          "type": "boolean"
+        },
+        "Stable": {
+          "type": "boolean"
+        },
+        "Jpeg": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 699052,
+          "pattern": "^/9j/"
+        }
+      },
+      "required": [
+        "Frame",
+        "GeometryId",
+        "Changed",
+        "Stable",
+        "Jpeg"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenDevice": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        }
+      },
+      "required": [
+        "Id",
+        "Name"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenDeviceName": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        }
+      },
+      "required": [
+        "Name"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenDeviceRef": {
+      "type": "object",
+      "properties": {
+        "DeviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        }
+      },
+      "required": [
+        "DeviceId"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenAssignment": {
+      "type": "object",
+      "properties": {
+        "DeviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "NodeId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Configuration": {
+          "$ref": "#/$defs/ScreenConfiguration"
+        }
+      },
+      "required": [
+        "DeviceId",
+        "NodeId",
+        "Configuration"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenTargets": {
+      "type": "object",
+      "properties": {
+        "Devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenDevice"
+          },
+          "maxItems": 1024
+        },
+        "Targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenAssignment"
+          },
+          "maxItems": 1024
+        },
+        "Pending": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenConfiguration"
+          },
+          "maxItems": 1024
+        }
+      },
+      "required": [
+        "Devices",
+        "Targets",
+        "Pending"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenCapture": {
+      "type": "object",
+      "properties": {
+        "Probe": {
+          "$ref": "#/$defs/ScreenProbe"
+        },
+        "Configuration": {
+          "$ref": "#/$defs/ScreenConfiguration"
+        }
+      },
+      "required": [
+        "Probe",
+        "Configuration"
       ],
       "additionalProperties": false
     }

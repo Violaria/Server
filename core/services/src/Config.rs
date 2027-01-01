@@ -36,6 +36,10 @@ pub struct HostConfig {
     pub CapabilityDescription: Option<String>,
     #[serde(default)]
     pub SessionCron: Option<crate::SessionCronConfig>,
+    /// The IANA zone the current time is read in when neither the Recipe nor the
+    /// person names one; absent, the system's zone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub TimeZone: Option<String>,
     /// Periods of the timed loops; omitted entries keep their defaults.
     #[serde(default)]
     pub Intervals: crate::Intervals,

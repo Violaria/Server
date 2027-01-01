@@ -53,28 +53,17 @@ impl Store {
         PreviewDigest: Option<&str>,
         Grant: Option<&RuleGrant<'_>>,
     ) -> Result<ApprovalView> {
-        if !["Approve", "Deny"].contains(&Decision) {
-            return Err(Fault::New("Approval.Decision", "Expected approve or deny"));
-        }
-        let Status = if Decision == "Approve" {
-            "Approved"
-        } else {
-            "Denied"
-        };
         let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         let Row=sqlx::query("SELECT a.* FROM WorkflowApprovals a JOIN Jobs j ON j.Id=a.JobId JOIN WorkflowSteps w ON w.JobId=a.JobId AND w.StepPath=a.StepPath JOIN Sessions s ON s.Id=a.SessionId WHERE a.Id=? AND a.State='Pending' AND a.Consumed=0 AND j.SessionId=a.SessionId AND j.RunId=a.RunId AND j.State IN ('Queued','Running','Waiting') AND j.CancelRequested=0 AND w.Attempt=a.Attempt AND w.State IN ('Running','Waiting') AND s.State IN ('Active','Paused','Pausing') AND EXISTS(SELECT 1 FROM WorkflowWaits t WHERE t.JobId=a.JobId AND t.StepPath=a.StepPath AND t.Kind='Approval' AND json_extract(t.Config,'$.ApprovalId')=a.Id AND t.State='Waiting' AND ? BETWEEN t.CreatedMs AND t.DeadlineMs-1)").bind(Id).bind(crate::Waits::NowMs()?).fetch_optional(&mut **Transaction).await.map_err(Database)?.ok_or_else(||Fault::New("Approval.Expired","Approval no longer belongs to a live workflow attempt"))?;
         let mut View = ApprovalRow(&Row)?;
-        if Decision == "Approve"
-            && View
-                .Preview
-                .as_ref()
-                .is_some_and(|Preview| Some(Preview.Digest()) != PreviewDigest)
-        {
-            return Err(Fault::New(
-                "Approval.PreviewMismatch",
-                "Approval must acknowledge the displayed preview digest",
-            ));
-        }
+        let Status = crate::ApprovalModes::CheckDecision(
+            &mut Transaction,
+            Id,
+            Decision,
+            View.Preview.as_ref(),
+            PreviewDigest,
+        )
+        .await?;
         View.Decider = crate::ApprovalModes::ManualDecider()?;
         sqlx::query(
             "UPDATE ExecutionApprovals SET Decider=?,State=? WHERE OwnerKind='Workflow' AND Id=?",

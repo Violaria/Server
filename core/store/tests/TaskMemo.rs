@@ -38,7 +38,7 @@ async fn SessionsOfOneWorkspaceShareTheMemoAndQuotesAreVerbatim() {
     Session(&Store, "t", "w", "继续").await;
     Session(&Store, "u", "x", "另一个工作区").await;
 
-    let Memo = Store
+    let (Memo, _) = Store
         .UpdateTaskMemo(
             "s",
             &Run,
@@ -62,16 +62,18 @@ async fn SessionsOfOneWorkspaceShareTheMemoAndQuotesAreVerbatim() {
     let Snapshot = Store.Snapshot("t").await.unwrap();
     assert_eq!(Snapshot["TaskMemo"]["Revision"], 1);
 
-    // A quote that names nothing the person wrote is refused.
-    let Refused = Store
+    // A quote that names nothing the person wrote is left out; the rest applies.
+    let (Kept, Dropped) = Store
         .UpdateTaskMemo(
             "s",
             &Run,
             "call2",
-            &Input(json!({"Operation":"Update","Quote":["这句话没人说过"]})),
+            &Input(json!({"Operation":"Update","Summary":"改写","Quote":["这句话没人说过"]})),
         )
         .await
-        .unwrap_err();
-    assert_eq!(Refused.Code, "TaskMemo.Quote");
-    assert_eq!(Store.TaskMemo("s").await.unwrap().unwrap().Revision, 1);
+        .unwrap();
+    assert_eq!(Dropped, vec!["这句话没人说过".to_string()]);
+    assert_eq!(Kept.Revision, 2);
+    assert_eq!(Kept.Summary.as_deref(), Some("改写"));
+    assert_eq!(Store.TaskMemo("s").await.unwrap().unwrap().Revision, 2);
 }

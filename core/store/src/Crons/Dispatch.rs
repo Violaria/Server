@@ -147,6 +147,7 @@ async fn FireTransaction(
     }
     let Input = Id();
     let Request = SessionInputRequest {
+        TimeZone: None,
         Skill: Task.Request.Skill.clone(),
         Input: Task.Request.Prompt.clone(),
         Attachments: None,

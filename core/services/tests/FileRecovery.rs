@@ -17,6 +17,7 @@ async fn ActualFileEffectSurvivesProcessExitWithPreparedIntent() {
             HostConfig {
                 DisplayName: "Test Host".into(),
                 SessionCron: None,
+                TimeZone: None,
                 Intervals: Default::default(),
                 CapabilityDescription: None,
                 Jobs: None,
@@ -86,6 +87,7 @@ async fn ActualFileEffectSurvivesProcessExitWithPreparedIntent() {
                 &Session.Id,
                 "Once",
                 &RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,

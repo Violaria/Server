@@ -1,5 +1,6 @@
 //! The directory owns identity. Node reports are evidence of availability only.
 use super::*;
+mod Screens;
 use ArmillaryServerPorts::MobileCall;
 use ArmillaryServerPorts::StableJson::Digest as Hash;
 use std::collections::BTreeSet;
@@ -510,11 +511,13 @@ impl Store {
     /// The node still has to hold the foreground lock before issuing any input.
     pub async fn ConfirmLease(&self, Owner: &str, Call: &PhoneDispatch) -> Result<()> {
         let Now = chrono::Utc::now().timestamp_millis();
-        let N=sqlx::query("UPDATE Phones SET Control='Busy',LeaseOwner=?,LeaseConnection=?,LeaseGeneration=?,LeaseUntil=? WHERE PrincipalId=? AND PhoneId=? AND Revision=? AND State='Active' AND Outcome NOT IN ('Pending','Unknown') AND Control NOT IN ('Paused','Human','Review','Local') AND (LeaseOwner IS NULL OR LeaseOwner=? OR LeaseUntil<=? OR LeaseConnection!=?)")
+        let N=sqlx::query("UPDATE Phones SET Control='Busy',LeaseOwner=?,LeaseConnection=?,LeaseGeneration=?,LeaseUntil=? WHERE PrincipalId=? AND PhoneId=? AND Revision=? AND State='Active' AND Outcome NOT IN ('Pending','Unknown') AND Control NOT IN ('Paused','Human','Review','Local') AND (LeaseOwner IS NULL OR LeaseOwner=? OR LeaseUntil<=? OR LeaseConnection!=?)
+            AND COALESCE((SELECT Revision FROM ScreenConfigurations s WHERE s.PrincipalId=Phones.PrincipalId AND s.TargetId=Phones.PhoneId AND s.BindingRevision=Phones.Revision),0)=?")
             .bind(&Call.Owner).bind(&Call.ConnectionId).bind(Call.Generation.ok_or_else(Stale)? as i64).bind(Now+LimitPhoneLeaseSeconds as i64*1000)
             .bind(Owner).bind(&Call.PhoneId).bind(match Call.BindingRevision {Some(Explicit) => Explicit,
 // The first binding revision is one.
  None => 1,} as i64).bind(&Call.Owner).bind(Now).bind(&Call.ConnectionId)
+            .bind(Call.Screen.as_ref().map_or(0, |S|S.Revision as i64))
             .execute(&self.Pool).await.map_err(Database)?;
         if N.rows_affected() != 1 {
             return Err(Busy());

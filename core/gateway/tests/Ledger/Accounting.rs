@@ -219,6 +219,14 @@ async fn EstimatedPricesSettleCurrencyReservationsAndCount() {
     let (_Dir, Store, Snapshot) = Setup("Priority", true).await;
     Store.PublishGatewayConfiguration(&Publish("money","Quotas",json!({"Id":"shared","Revision":2,"Enabled":true,"Limits":[{"Id":"spend","Metric":"Cost","Unit":"Currency","Currency":"USD","Limit":"1","PeriodSeconds":60,"PeriodAnchorUnixMs":0,"TimeZone":"UTC"}]}))).await.unwrap();
     StorePrice(&Store).await;
+    // This model also supports an unrelated question-based capability.
+    let mut Other = Price("auxiliary", 1, "0", 0);
+    Other["Metric"] = json!("Decisions");
+    Other["Unit"] = json!("Question");
+    Store
+        .PublishGatewayConfiguration(&Publish("auxiliary", "Prices", Other))
+        .await
+        .unwrap();
     // A cost limit is reserved from the call's bound: 0.01 USD for each output token.
     let Admit = |Id: &'static str, OutputTokens: u64| RoutedAdmission {
         Bound: Some(ArmillaryServerPorts::Gateway::Ledger::CostBound {
@@ -252,6 +260,8 @@ async fn EstimatedPricesSettleCurrencyReservationsAndCount() {
         Attempt.PriceSnapshot.as_ref().unwrap(),
         &Response.Settlement.Usage,
     );
+    assert_eq!(Response.Settlement.Costs[0].Prices.len(), 2);
+    assert_eq!(Response.Settlement.Costs[0].Amount.as_deref(), Some("0.03"));
     assert_eq!(Response.Settlement.Costs[0].Provenance, "Estimated");
     Store.AcceptGatewayResponse(&Response).await.unwrap();
     Store

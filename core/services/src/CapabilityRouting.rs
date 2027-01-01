@@ -7,7 +7,8 @@ use ArmillaryServerPorts::{
 use async_trait::async_trait;
 mod Gateway;
 mod Governed;
-pub(crate) mod PhoneVision;
+mod ScreenFrames;
+pub(crate) mod ScreenLocator;
 pub(crate) use Governed::CapabilityInvocation;
 
 /// Register native capability drivers and keep the typed renderer for the Job executor.
@@ -115,9 +116,6 @@ pub(crate) fn Assemble(
         Driver.Transport.Scheduler.clone(),
         Store.clone(),
     )?;
-    // A scoped media reader must use the same transport and credential resolver
-    // as the registered vision driver. Custom registries do not opt in.
-    Arc::make_mut(&mut Capabilities).VisionTransport = Some(Driver.Transport.clone());
     // Voice connections hand their audio to the realtime drivers through these links.
     Arc::make_mut(&mut Capabilities).Links = Links;
     if Capabilities
@@ -141,13 +139,13 @@ pub(crate) use ArmillaryServerPorts::SourceContext::Retrieval;
 pub struct Capabilities {
     pub(crate) Store: Store,
     Drivers: BTreeMap<String, Arc<dyn CapabilityDriver>>,
-    VisionTransport: Option<Arc<HttpTransport>>,
     Artifacts: Arc<dyn ArtifactPublisher>,
     pub Scheduler: Arc<ResourceScheduler>,
     /// The Host's compiled schemas; every Host validation point reads this one.
     pub(crate) Schemas: Arc<ArmillaryServerPorts::Schemas::SchemaCache>,
     /// Open voice connections waiting for their realtime capability call.
     pub(crate) Links: ArmillaryServerPorts::Realtime::SharedLinks,
+    pub(crate) Screens: ScreenFrames::Subscriptions,
 }
 impl Capabilities {
     pub fn New(
@@ -171,11 +169,11 @@ impl Capabilities {
         Ok(Arc::new(Self {
             Store,
             Drivers: Registry,
-            VisionTransport: None,
             Artifacts,
             Scheduler,
             Schemas: Arc::default(),
             Links: Arc::default(),
+            Screens: Default::default(),
         }))
     }
     pub fn Manifests(&self) -> Vec<DriverManifest> {

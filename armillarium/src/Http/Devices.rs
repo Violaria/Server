@@ -512,6 +512,8 @@ fn PrivatePhone<T: serde::Serialize>(View: T) -> Response {
     );
     Response
 }
+mod Screens;
+pub(crate) use Screens::*;
 mod Watch;
 pub(crate) use Watch::ReadPhoneScreen;
 
@@ -623,5 +625,27 @@ pub(crate) async fn RegisterPhone(
     let Request = Parse(Body, "PhoneSelection")?;
     Ok(PrivatePhone(
         Service.Workspace.RegisterPhone(&Caller, Request).await?,
+    ))
+}
+
+pub(crate) async fn ScanScreens(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let Request = Parse(Body, "ScreenScan")?;
+    Ok(PrivatePhone(
+        Service.Workspace.ScanScreens(&Caller, Request).await?,
+    ))
+}
+
+pub(crate) async fn ConfigureScreen(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let Request = Parse(Body, "ScreenConfiguration")?;
+    Ok(PrivatePhone(
+        Service.Workspace.ConfigureScreen(&Caller, Request).await?,
     ))
 }

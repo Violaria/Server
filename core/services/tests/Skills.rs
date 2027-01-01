@@ -151,6 +151,7 @@ impl Fixture {
                 Session,
                 Text,
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -411,6 +412,7 @@ async fn UnsupportedFeaturesAndOversizedSnapshotAreRejected() {
                 &Session,
                 "tamper",
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -492,6 +494,7 @@ async fn ExplicitInputIsAtomicPinnedAndDoesNotGrantTools() {
         .unwrap();
     for (Text, Selector) in [("/missing x", "missing"), ("/review x", "hidden")] {
         let Request = RunRequest {
+            TimeZone: None,
             CompactionWindow: None,
             Controls: None,
             Compaction: None,
@@ -537,6 +540,7 @@ async fn ExplicitInputIsAtomicPinnedAndDoesNotGrantTools() {
         .unwrap();
     let Input = "/review \"hello world\" tail";
     let Request = RunRequest {
+        TimeZone: None,
         CompactionWindow: None,
         Controls: None,
         Compaction: None,
@@ -598,6 +602,7 @@ async fn UserOnlySkillAndLiteralSlashAreDistinctAndEmptyBodyIsExternal() {
     ] {
         let Session = Fixture.Session().await;
         let Request = RunRequest {
+            TimeZone: None,
             CompactionWindow: None,
             Controls: None,
             Compaction: None,

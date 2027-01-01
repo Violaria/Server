@@ -15,6 +15,11 @@ pub(crate) struct SessionChoice<'a> {
 }
 impl ConfigurationService {
     pub(crate) fn ValidateSnapshot(&self, Snapshot: &SessionSnapshot) -> Result<()> {
+        if let Some(Name) = &Snapshot.Recipe.TimeZone
+            && ArmillaryServerPorts::Clock::Zone(Name).is_none()
+        {
+            return Err(Fault::New("Recipe.TimeZone", "Unknown IANA time zone"));
+        }
         ArmillaryServerPorts::ModelResults::Selectors::Validate(Snapshot)?;
         for Selector in Snapshot
             .ModelSelectors
@@ -467,12 +472,32 @@ impl ConfigurationService {
                     })?
                     .Fingerprint()?,
             );
+            self.FitWorkspace(Snapshot, Workspace);
         }
+        GrantClock(Snapshot);
         if let Some(Layers) = Layers {
             Layers.Restrict(Snapshot);
         }
         Snapshot.ToolDefinitions = self.PinnedTools(Snapshot);
         Ok(())
+    }
+    /// Leaves out the tools whose MCP server or plugin contribution does not
+    /// serve the workspace, so the model is not offered a tool it cannot call.
+    fn FitWorkspace(&self, Snapshot: &mut SessionSnapshot, Workspace: &str) {
+        let Kept = |Name: &String| self.Tools.GrantedTo(Name, Workspace);
+        let Permissions = &mut Snapshot.Recipe.Permissions;
+        Permissions.AllowedTools.retain(Kept);
+        Permissions.RequireApproval.retain(Kept);
+        if let Some(Deferred) = &mut Permissions.DeferredTools {
+            Deferred.retain(Kept);
+        }
+        for Resolved in Snapshot
+            .AgentDefinitions
+            .iter_mut()
+            .flat_map(|Definitions| Definitions.values_mut())
+        {
+            Resolved.Definition.Tools.retain(Kept);
+        }
     }
     /// Leaves out the tools of the Host that a folder does not have.
     fn FitFolder(&self, Snapshot: &mut SessionSnapshot) {
@@ -603,7 +628,9 @@ impl ConfigurationService {
                 &super::Documents::LiveDocuments(self),
             )
             .await?;
+        GrantClock(&mut Snapshot);
         Layers.Restrict(&mut Snapshot);
+        self.FitWorkspace(&mut Snapshot, &Definition.WorkspaceId);
         self.Capabilities.Pin(&mut Snapshot).await?;
         self.Research.Pin(&mut Snapshot)?;
         self.PinModelRoutes(&mut Snapshot, None).await?;
@@ -624,5 +651,15 @@ impl ConfigurationService {
             ));
         }
         Ok(Snapshot)
+    }
+}
+/// Every Session reads the current time, whether or not its Recipe lists the tool.
+fn GrantClock(Snapshot: &mut SessionSnapshot) {
+    let Allowed = &mut Snapshot.Recipe.Permissions.AllowedTools;
+    if !Allowed
+        .iter()
+        .any(|Name| Name == ArmillaryServerPorts::Clock::ToolName)
+    {
+        Allowed.push(ArmillaryServerPorts::Clock::ToolName.into());
     }
 }

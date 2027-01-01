@@ -42,12 +42,12 @@ fn Chosen(Approval: &Value) -> String {
 #[tokio::test]
 async fn ARecipeSeesAndUsesOnlyTheDevicesItGrants() {
     let Fixture = Fixture::New(8).await;
-    let Lilies = Fixture.Join("lilies", &["infer"], None, true).await;
+    let Workstation = Fixture.Join("workstation", &["infer"], None, true).await;
     let Prism = Fixture.Join("prism", &["infer"], None, true).await;
     Fixture
         .Host
         .Identity
-        .OwnDevice(&Owner, &Lilies.Id)
+        .OwnDevice(&Owner, &Workstation.Id)
         .await
         .unwrap();
     assert_eq!(
@@ -60,9 +60,9 @@ async fn ARecipeSeesAndUsesOnlyTheDevicesItGrants() {
             .Code,
         "Device.NotFound"
     );
-    let Lilies = Fixture.Allow(&Lilies, &["infer"]).await;
+    let Workstation = Fixture.Allow(&Workstation, &["infer"]).await;
     let Prism = Fixture.Allow(&Prism, &["infer"]).await;
-    let LiliesLine = Fixture.Connect(&Lilies).await;
+    let WorkstationLine = Fixture.Connect(&Workstation).await;
     let _PrismLine = Fixture.Connect(&Prism).await;
     Fixture
         .Recipe(
@@ -81,14 +81,14 @@ async fn ARecipeSeesAndUsesOnlyTheDevicesItGrants() {
         .Refused(
             &Session,
             "StartJob",
-            json!({"Kind":"RemoteCommand","Input":{"Program":"infer","Arguments":[],"Device":"lilies"}}),
+            json!({"Kind":"RemoteCommand","Input":{"Program":"infer","Arguments":[],"Device":"workstation"}}),
         )
         .await;
     assert_eq!(Code(&Refused), "Device.NotGranted", "{Refused}");
-    assert_eq!(Refused["Params"]["Device"], "#1 lilies");
+    assert_eq!(Refused["Params"]["Device"], "#1 workstation");
     assert_eq!(Refused["Params"]["Ability"], "Commands");
     // Choosing by needs looks only at granted devices: without the grant the
-    // lower number, lilies, would win.
+    // lower number, workstation, would win.
     let (Run, Approval) = Fixture
         .Prepared(
             &Session,
@@ -119,18 +119,18 @@ async fn ARecipeSeesAndUsesOnlyTheDevicesItGrants() {
     assert_eq!(Refused["Params"]["Device"], "#2 prism");
     assert_eq!(Refused["Params"]["Ability"], "Shell");
     // No device was asked for anything it was not granted.
-    assert!(LiliesLine.State.Calls.lock().unwrap().is_empty());
+    assert!(WorkstationLine.State.Calls.lock().unwrap().is_empty());
     Fixture.Stop().await;
 }
 
 #[tokio::test]
 async fn ARecipeWithoutGrantsUsesEveryDeviceAndAbility() {
     let Fixture = Fixture::New(8).await;
-    let Lilies = Fixture.Join("lilies", &["infer"], None, true).await;
+    let Workstation = Fixture.Join("workstation", &["infer"], None, true).await;
     let Prism = Fixture.Join("prism", &["infer"], None, true).await;
-    let Lilies = Fixture.Allow(&Lilies, &["infer"]).await;
+    let Workstation = Fixture.Allow(&Workstation, &["infer"]).await;
     let Prism = Fixture.Allow(&Prism, &["infer"]).await;
-    let _LiliesLine = Fixture.Connect(&Lilies).await;
+    let _WorkstationLine = Fixture.Connect(&Workstation).await;
     let _PrismLine = Fixture.Connect(&Prism).await;
     Fixture.Recipe("Open", None).await;
 
@@ -138,7 +138,7 @@ async fn ARecipeWithoutGrantsUsesEveryDeviceAndAbility() {
     assert_eq!(
         Listed(&Fixture, "Open").await,
         [
-            ("lilies".to_owned(), Every.clone()),
+            ("workstation".to_owned(), Every.clone()),
             ("prism".to_owned(), Every.clone())
         ]
     );
@@ -150,7 +150,7 @@ async fn ARecipeWithoutGrantsUsesEveryDeviceAndAbility() {
             json!({"Program":"infer","Arguments":[],"Needs":{}}),
         )
         .await;
-    assert_eq!(Chosen(&Approval), "lilies");
+    assert_eq!(Chosen(&Approval), "workstation");
     Fixture.Deny(&Session, &Run, &Approval).await;
     let (Run, Approval) = Fixture
         .Prepared(
@@ -167,11 +167,11 @@ async fn ARecipeWithoutGrantsUsesEveryDeviceAndAbility() {
 #[tokio::test]
 async fn GrantsCombineAndAnEmptyListSeesNoDevice() {
     let Fixture = Fixture::New(8).await;
-    let Lilies = Fixture.Join("lilies", &["infer"], None, true).await;
+    let Workstation = Fixture.Join("workstation", &["infer"], None, true).await;
     let Prism = Fixture.Join("prism", &["infer"], None, true).await;
-    let Lilies = Fixture.Allow(&Lilies, &["infer"]).await;
+    let Workstation = Fixture.Allow(&Workstation, &["infer"]).await;
     let Prism = Fixture.Allow(&Prism, &["infer"]).await;
-    let _LiliesLine = Fixture.Connect(&Lilies).await;
+    let _WorkstationLine = Fixture.Connect(&Workstation).await;
     let _PrismLine = Fixture.Connect(&Prism).await;
     Fixture.Recipe("Nothing", Some(json!([]))).await;
     // `*` and a device combine; a removed device matches nothing.
@@ -182,7 +182,7 @@ async fn GrantsCombineAndAnEmptyListSeesNoDevice() {
                 {"Device":"*","Abilities":["Commands"]},
                 {"Device":Prism.Id,"Abilities":["Shell"]},
                 {"Device":"0b4c0d5e-removed","Abilities":["Transfer"]},
-                {"Device":Lilies.Id,"Abilities":[]},
+                {"Device":Workstation.Id,"Abilities":[]},
             ])),
         )
         .await;
@@ -199,13 +199,13 @@ async fn GrantsCombineAndAnEmptyListSeesNoDevice() {
     assert_eq!(Code(&Refused), "Device.NoneAvailable", "{Refused}");
     assert_eq!(
         Refused["Params"]["Reasons"],
-        json!(["#1 lilies: NotGranted", "#2 prism: NotGranted"])
+        json!(["#1 workstation: NotGranted", "#2 prism: NotGranted"])
     );
 
     assert_eq!(
         Listed(&Fixture, "Combined").await,
         [
-            ("lilies".to_owned(), json!(["Commands"])),
+            ("workstation".to_owned(), json!(["Commands"])),
             ("prism".to_owned(), json!(["Commands", "Shell"]))
         ]
     );
@@ -214,7 +214,7 @@ async fn GrantsCombineAndAnEmptyListSeesNoDevice() {
         .Refused(
             &Session,
             "StartJob",
-            json!({"Kind":"Shell","Input":{"Device":"lilies"}}),
+            json!({"Kind":"Shell","Input":{"Device":"workstation"}}),
         )
         .await;
     assert_eq!(Code(&Refused), "Device.NotGranted", "{Refused}");
@@ -271,9 +271,9 @@ async fn AShellIsRefusedWhereItIsNotAllowed() {
 #[tokio::test]
 async fn AGrantedShellIsPreparedForApprovalWithItsDevice() {
     let Fixture = Fixture::New(8).await;
-    let Lilies = Fixture.Join("lilies", &[], None, true).await;
+    let Workstation = Fixture.Join("workstation", &[], None, true).await;
     let Prism = Fixture.Join("prism", &[], None, true).await;
-    let LiliesLine = Fixture.Connect(&Lilies).await;
+    let WorkstationLine = Fixture.Connect(&Workstation).await;
     let _PrismLine = Fixture.Connect(&Prism).await;
     Fixture.Recipe("Open", None).await;
     Fixture
@@ -294,13 +294,13 @@ async fn AGrantedShellIsPreparedForApprovalWithItsDevice() {
         )
         .await;
     let Prepared = &Approval["Preview"]["Job"]["Prepared"];
-    assert_eq!(Prepared["Device"]["Id"], Lilies.Id);
+    assert_eq!(Prepared["Device"]["Id"], Workstation.Id);
     assert_eq!(Prepared["Program"], "/bin/bash");
     assert_eq!(Prepared["Cwd"], "/srv");
     assert_eq!(Prepared["Size"], json!({"Rows":30,"Columns":100}));
     assert_eq!(Prepared["Isolation"], "None");
     // Preparing asks the device nothing; the shell opens once approved.
-    assert!(LiliesLine.State.Calls.lock().unwrap().is_empty());
+    assert!(WorkstationLine.State.Calls.lock().unwrap().is_empty());
     Fixture.Deny(&Session, &Run, &Approval).await;
     // A granted device opens one.
     let Session = Fixture.Session("PrismShell").await;
@@ -315,9 +315,9 @@ async fn AGrantedShellIsPreparedForApprovalWithItsDevice() {
 async fn ShellPermissionRulesApplyToTheDevicesTheyName() {
     let Fixture = Fixture::New(8).await;
     let Prism = Fixture.Join("prism", &[], None, true).await;
-    let Lilies = Fixture.Join("lilies", &[], None, true).await;
+    let Workstation = Fixture.Join("workstation", &[], None, true).await;
     let _PrismLine = Fixture.Connect(&Prism).await;
-    let _LiliesLine = Fixture.Connect(&Lilies).await;
+    let _WorkstationLine = Fixture.Connect(&Workstation).await;
     Fixture.Recipe("Open", None).await;
     let Session = Fixture.Session("Open").await;
     Fixture
@@ -325,7 +325,8 @@ async fn ShellPermissionRulesApplyToTheDevicesTheyName() {
         .AddPermissionRule(
             &Owner,
             &PermissionRuleCreate {
-                Rule: serde_json::from_value(json!({"Tool":"Shell","Device":"lilies"})).unwrap(),
+                Rule: serde_json::from_value(json!({"Tool":"Shell","Device":"workstation"}))
+                    .unwrap(),
                 WorkspaceId: "work".into(),
                 SessionId: None,
             },
@@ -333,9 +334,9 @@ async fn ShellPermissionRulesApplyToTheDevicesTheyName() {
         .await
         .unwrap();
 
-    // A shell on lilies is approved by its rule; on prism it is asked.
+    // A shell on workstation is approved by its rule; on prism it is asked.
     let (Run, Approval) = Fixture
-        .Prepared(&Session, "Shell", json!({"Device":"lilies"}))
+        .Prepared(&Session, "Shell", json!({"Device":"workstation"}))
         .await;
     assert_eq!(Approval["Status"], "Approved", "{Approval}");
     assert_eq!(Approval["Decider"]["Kind"], "PermissionRule");
@@ -809,6 +810,7 @@ async fn TwoFolderWrites(Fixture: &Fixture, Device: &str) -> (String, RunView, T
             &Session,
             "key",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,

@@ -20,6 +20,7 @@ fn Notices(Messages: &[Message], Job: &str) -> Vec<Value> {
 }
 fn Request(Input: &str) -> RunRequest {
     RunRequest {
+        TimeZone: None,
         CompactionWindow: None,
         Controls: None,
         Compaction: None,

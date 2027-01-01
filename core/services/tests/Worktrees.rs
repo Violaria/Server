@@ -120,6 +120,7 @@ async fn Read(Host: &Arc<Host>, Session: &str, Path: &str) -> Value {
             Session,
             &Digest(Input.as_bytes())[..16],
             RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,

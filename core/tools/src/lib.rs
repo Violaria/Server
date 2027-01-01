@@ -601,6 +601,16 @@ impl Tools {
         }
         Ok(Result)
     }
+    /// Whether a Session in `workspace` may call the tool: an MCP server and a
+    /// plugin contribution serve only the workspaces they name.
+    pub fn GrantedTo(&self, Name: &str, Workspace: &str) -> bool {
+        if let Some(Mcp) = &self.Mcp
+            && Mcp.Contains(Name)
+        {
+            return Mcp.GrantedTo(Name, Workspace);
+        }
+        self.Workers.AuthorizeFor(Name, Workspace).is_ok()
+    }
     /// The workspace a Job of this Session changes, for the Job scheduler.
     pub fn JobWorkspace(
         &self,

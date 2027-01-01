@@ -137,6 +137,7 @@ impl Fixture {
                 Session,
                 Text,
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -239,10 +240,14 @@ async fn ModelToolsRequireApprovalThenDeliverSameSessionAndDelete() {
     assert_eq!(Tools[0]["Content"]["Id"], Task.Id);
     {
         let Requests = Fixture.Backend.Requests.lock().await;
-        assert_eq!(
-            Requests[0]["tools"][0]["function"]["description"],
-            "configured create description"
-        );
+        let Create = Requests[0]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|Tool| &Tool["function"])
+            .find(|Tool| Tool["name"] == "CronCreate")
+            .expect("CronCreate must be offered");
+        assert_eq!(Create["description"], "configured create description");
     }
     Fixture
         .Host
@@ -386,6 +391,7 @@ async fn ApprovalPolicyAndReservedIdentitiesAreEnforced() {
                 &Session,
                 "cron:reserved",
                 SessionInputRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     WhenOnline: None,
                     Skill: None,

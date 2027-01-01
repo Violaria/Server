@@ -19,6 +19,7 @@ pub mod JobAdmissionPolicy;
 pub mod JobRegistration;
 pub mod SamplingBudget;
 pub mod Sandboxes;
+pub mod ScreenImage;
 pub use JobRegistration::ExecutionClass;
 pub use SamplingBudget::{BudgetState, SamplingKind, SamplingReservation};
 pub mod BackgroundSummarization;
@@ -27,6 +28,7 @@ pub mod Compaction;
 pub mod Configuration;
 pub use ArmillaryKernel::Patch;
 pub use ArmillaryKernel::ProjectFiles;
+pub use ArmillaryKernel::Screen;
 pub use ArmillaryKernel::SkillFiles;
 pub mod DeferredTools;
 pub mod Dialogue;
@@ -138,6 +140,7 @@ pub trait SessionMediaPort: Send + Sync {
 
 #[derive(Default)]
 pub struct Control {
+    pub ScreenImage: ScreenImage::Inbox,
     pub Cancel: CancellationToken,
     Paused: AtomicBool,
     pub Stopping: AtomicBool,
@@ -152,6 +155,7 @@ impl Control {
         }
     }
     pub fn Pause(&self) {
+        self.ScreenImage.Clear();
         self.Paused.store(true, Ordering::SeqCst);
         self.Wake.notify_waiters();
     }
@@ -163,6 +167,7 @@ impl Control {
         self.Paused.load(Ordering::SeqCst)
     }
     pub fn Interrupt(&self) {
+        self.ScreenImage.Clear();
         self.Stopping.store(true, Ordering::SeqCst);
         self.Cancel.cancel();
     }
@@ -485,6 +490,7 @@ pub use ArmillaryKernel::{
 pub use Capabilities::*;
 
 pub mod Calendar;
+pub mod Clock;
 pub mod Credentials;
 pub mod SessionCron;
 pub mod TriggerPolicy;

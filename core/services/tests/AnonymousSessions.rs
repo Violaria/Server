@@ -178,7 +178,7 @@ async fn AnonymousSessionsLeaveNothingButAccounting() {
     Complete(&Host, &Anonymous.Id, "Read").await;
     Complete(&Host, &Named.Id, "hello").await;
     let Requests = Offered.lock().unwrap().clone();
-    assert_eq!(Requests[0], ["Read"]);
+    assert_eq!(Requests[0], ["Read", "GetCurrentTime"]);
     assert!(Requests.last().unwrap().contains(&"CronCreate".to_owned()));
     let Cron = Host
         .CreateCron(

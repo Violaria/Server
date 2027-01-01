@@ -88,6 +88,7 @@ async fn CompletedResultSurvivesBeforeOrderedMessagesAndSiblingCompletion() {
             "s",
             "k",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,
@@ -265,6 +266,7 @@ async fn AcceptanceEventsCursorAndRecoveryAreDurable() {
         .await
         .unwrap();
     let Request = RunRequest {
+        TimeZone: None,
         CompactionWindow: None,
         Controls: None,
         Compaction: None,
@@ -287,6 +289,7 @@ async fn AcceptanceEventsCursorAndRecoveryAreDurable() {
                 "s",
                 "Key",
                 &RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -356,6 +359,7 @@ async fn UnknownEffectIsNotRepeatedAndSuccessfulResultIsReusable() {
             "s",
             "k",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,
@@ -558,6 +562,7 @@ async fn ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
                 "crashed",
                 "lost-response",
                 &RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -609,6 +614,7 @@ async fn ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
             "crashed",
             "lost-response",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,
@@ -668,6 +674,7 @@ async fn ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
                 "crashed",
                 "implicit-retry",
                 &RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -687,6 +694,7 @@ async fn ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
                 "crashed",
                 "explicit-attempt",
                 &RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -805,6 +813,7 @@ async fn RuntimeSavesFastResultWhileSiblingIsPendingAndRecoveryKeepsOrder() {
             "s",
             "batch",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,
@@ -901,6 +910,7 @@ async fn ContextObservationSurvivesReopenAndIsSessionScoped() {
             "metered",
             "m",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,
@@ -969,6 +979,7 @@ async fn ContextObservationSurvivesReopenAndIsSessionScoped() {
 
 fn Input(Text: &str) -> RunRequest {
     RunRequest {
+        TimeZone: None,
         CompactionWindow: None,
         Controls: None,
         Compaction: None,

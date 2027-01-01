@@ -303,7 +303,6 @@ impl Fixture {
                 TransferDescription: None,
                 ListDevicesDescription: None,
                 ListPhonesDescription: None,
-                PhoneDescriptions: Default::default(),
                 PhoneReadouts: Vec::new(),
                 MaxActivePerSession: 4,
                 MaxRunningPerSession: None,
@@ -599,6 +598,7 @@ async fn CancelIsolatedRunPauseResumeAndOriginAuth() {
                 &FirstSession.Id,
                 "Paused",
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -1062,6 +1062,7 @@ async fn RestartPreservesPauseAndRejectsReboundWorkspace() {
                 &Paused.Id,
                 "after-restart",
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -1108,6 +1109,7 @@ async fn EmbeddedAndHttpHostsShareTranscriptEventsAndIdempotency() {
         .unwrap();
     let RemoteRun = Fixture.Send(&Remote, "Read", "same").await;
     let Request = RunRequest {
+        TimeZone: None,
         CompactionWindow: None,
         Controls: None,
         Compaction: None,
@@ -1225,6 +1227,7 @@ async fn EmbeddedAndHttpHostsShareTranscriptEventsAndIdempotency() {
 /// A Run accepted in the store under `key`, with no worker driving it.
 async fn AcceptedRun(Fixture: &Fixture, Session: &SessionView, Key: &str, Input: &str) -> RunView {
     let Request = RunRequest {
+        TimeZone: None,
         CompactionWindow: None,
         Controls: None,
         Compaction: None,

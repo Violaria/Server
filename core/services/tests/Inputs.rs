@@ -148,6 +148,7 @@ impl Fixture {
                 Session,
                 Key,
                 SessionInputRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     WhenOnline: None,
                     Skill: None,
@@ -166,6 +167,7 @@ impl Fixture {
                 Session,
                 Input,
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -332,6 +334,7 @@ async fn PausedBatchIsFifoDistinctAtomicReplayableAndWithdrawable() {
                 &Session,
                 "First",
                 SessionInputRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     WhenOnline: None,
                     Skill: None,
@@ -643,6 +646,7 @@ async fn UnknownEffectBlocksQueueAndWithdrawRaceCannotCreatePartialBatch() {
             &Session,
             "Unknown",
             &RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,
@@ -809,6 +813,7 @@ async fn CapacityValidationAndSessionIdentityDoNotBypassReplay() {
                 &Session,
                 "overflow",
                 SessionInputRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     WhenOnline: None,
                     Skill: None,
@@ -840,6 +845,7 @@ async fn CapacityValidationAndSessionIdentityDoNotBypassReplay() {
                     &Other,
                     "Invalid",
                     SessionInputRequest {
+                        TimeZone: None,
                         CompactionWindow: None,
                         WhenOnline: None,
                         Skill: None,
@@ -883,6 +889,7 @@ async fn InterruptedRunRequiresExplicitAttemptBeforeQueueContinues() {
     let Fixture = Fixture::New().await;
     let Session = Fixture.Session().await;
     let Request = RunRequest {
+        TimeZone: None,
         CompactionWindow: None,
         Controls: None,
         Compaction: None,
@@ -944,6 +951,7 @@ async fn InterruptedRunRequiresExplicitAttemptBeforeQueueContinues() {
             &Session,
             "explicit",
             RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,
@@ -1153,7 +1161,10 @@ async fn NamedRecipeBranchesFollowAtAdmissionAndKeepAcceptedSnapshots() {
     let Next = F.Run(&Session, "after edit").await;
     let Snapshot = F.Host.RunSnapshot(&Owner, &Next.Id).await.unwrap();
     assert_eq!(Snapshot.Recipe.Budget.MaxTurns, 6);
-    assert_eq!(Snapshot.Recipe.Permissions.AllowedTools, ["Read"]);
+    assert_eq!(
+        Snapshot.Recipe.Permissions.AllowedTools,
+        ["Read", "GetCurrentTime"]
+    );
     assert_eq!(
         F.Host.RunSnapshot(&Owner, &OldRun.Id).await.unwrap(),
         OldSnapshot
@@ -1832,6 +1843,7 @@ async fn ConcurrentSubmissionsThroughBothEntryPointsShareOneQueue() {
     let Host = &Fixture.Host;
     Host.Lifecycle(&Owner, &Session, "pause").await.unwrap();
     let Request = SessionInputRequest {
+        TimeZone: None,
         CompactionWindow: None,
         WhenOnline: None,
         Skill: None,

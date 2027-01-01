@@ -2,6 +2,7 @@
 use super::*;
 use crate::MobileChannel::{Outcome, Send};
 mod Discovery;
+mod Screens;
 use ArmillaryProtocol::{
     PhoneDirectory, PhoneHandoffRequest, PhoneHandoffView, PhoneReport, PhoneResource,
 };
@@ -35,9 +36,15 @@ fn AllPhones(Caller: &Caller) -> bool {
 }
 
 impl WorkspaceService {
+    pub fn CanManageScreens(&self, Caller: &Caller) -> bool {
+        AllPhones(Caller)
+            && Caller.HasScope(&Scope::PhonesRead)
+            && Caller.HasScope(&Scope::PhonesManage)
+    }
+
     pub async fn PhoneDirectory(&self, Caller: &Caller) -> Result<PhoneDirectory> {
         Caller.RequireScope(&Scope::PhonesRead)?;
-        let Manage = Caller.HasScope(&Scope::PhonesManage) && AllPhones(Caller);
+        let Manage = self.CanManageScreens(Caller);
         let Control =
             Caller.HasScope(&Scope::PhonesControl) && Caller.HasScope(&Scope::ApprovalsWrite);
         let mut Items = self.Store.PhoneResources(Caller.Owner()).await?;
@@ -47,10 +54,11 @@ impl WorkspaceService {
         } else {
             vec![]
         };
-        let Enabled =
-            self.Config.Jobs.as_ref().is_some_and(|J| {
-                J.ListPhonesDescription.is_some() && !J.PhoneDescriptions.is_empty()
-            });
+        let Enabled = self
+            .Config
+            .Jobs
+            .as_ref()
+            .is_some_and(|J| J.ListPhonesDescription.is_some());
         Ok(PhoneDirectory {
             Nodes: if Manage {
                 Some(self.Store.DiscoveryNodes(Caller.Owner()).await?)
@@ -189,6 +197,7 @@ impl WorkspaceService {
                 .await?
                 .is_some();
             return Ok(PhoneHandoffView {
+                ActionVersion: None,
                 PhoneId: Request.PhoneId.clone(),
                 State: if Pending { "Review" } else { "Local" }.into(),
                 Version: ArmillaryServerPorts::StableJson::Digest(&(
@@ -293,6 +302,7 @@ impl WorkspaceService {
         ValidateDocument("PhoneHandoffView", &Result.Content).map_err(|_| Lost())?;
         let View: PhoneHandoffView = serde_json::from_value(Result.Content).map_err(|_| Lost())?;
         if View.ScreenUrl.is_some()
+            || (View.ActionVersion.is_some() && Request.Operation != "Inspect")
             || View.PhoneId != Request.PhoneId
             || !Confirmed(&Request.Operation, &View.State)
         {
@@ -317,7 +327,8 @@ fn Confirmed(Operation: &str, State: &str) -> bool {
         (
             "Inspect",
             "Ready" | "Busy" | "Paused" | "Human" | "Review" | "Local"
-        ) | ("Pause", "Paused" | "Review")
+        ) | ("Stop", "Ready" | "Review")
+            | ("Pause", "Paused" | "Review")
             | ("Takeover", "Human" | "Review")
             | ("Return", "Returned" | "Review")
     )
@@ -333,6 +344,10 @@ mod Tests {
         }
         assert!(!Confirmed("Return", "Human"));
         assert!(!Confirmed("Inspect", "Returned"));
+        assert!(Confirmed("Stop", "Review"));
+        assert!(Confirmed("Stop", "Ready"));
+        assert!(!Confirmed("Stop", "Busy"));
+        assert!(!Confirmed("Stop", "Paused"));
         assert!(Confirmed("Takeover", "Human"));
         assert!(Confirmed("Takeover", "Review"));
     }

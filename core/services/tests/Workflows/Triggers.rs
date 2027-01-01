@@ -160,6 +160,7 @@ async fn AssertInterruptedRunRetriesOnlyWithItsWorkflowSelector(
                 Session,
                 &Id(),
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Controls: None,
                     Compaction: None,
@@ -182,6 +183,7 @@ async fn AssertInterruptedRunRetriesOnlyWithItsWorkflowSelector(
             Session,
             &Id(),
             RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,
@@ -495,15 +497,25 @@ async fn MissedOneShotRequiresReviewAndRecurringCatchupIsCoalesced() {
         .Host
         .StartServiceTriggers(TriggerConfig { MaxActive: 2 })
         .unwrap();
+    // Keep the next real tick clear of both asynchronous submissions, even at a minute boundary.
+    const MinuteMs: u64 = 60_000;
+    const HourMs: u64 = 60 * MinuteMs;
+    let Next = (Now() / MinuteMs + 30) * MinuteMs;
+    let Expression = format!("{} * * * *", Next / MinuteMs % 60);
     let mut Definition = EventDefinition("Review");
-    Definition.Schedule=serde_json::from_value(json!({"Kind":"Cron","Expression":"* * * * *","Timezone":"UTC","Fold":"First","Gap":"Skip","Recurring":false,"MissedPolicy":"Review","GraceSeconds":1,"JitterSeconds":0})).unwrap();
+    Definition.Schedule = serde_json::from_value(json!({
+        "Kind":"Cron", "Expression":Expression, "Timezone":"UTC", "Fold":"First", "Gap":"Skip",
+        "Recurring":false, "MissedPolicy":"Review", "GraceSeconds":1, "JitterSeconds":0
+    }))
+    .unwrap();
     let Active = Enable(
         &Fixture.Host,
         &Publish(&Fixture.Host, Definition.clone()).await,
     )
     .await;
-    ForceDue(&Fixture.Host, "Review", Now() - 600000).await;
+    ForceDue(&Fixture.Host, "Review", Next - HourMs).await;
     let Fire = FirstFire(&Fixture.Host, "Review").await;
+    assert_eq!(Fire.NominalUnixMs, Next - HourMs);
     assert_eq!(Fire.State, "Missed");
     assert!(Fire.SessionId.is_none());
     Fixture
@@ -576,8 +588,10 @@ async fn MissedOneShotRequiresReviewAndRecurringCatchupIsCoalesced() {
         Schedule.MissedPolicy = "Once".into();
     }
     Enable(&Fixture.Host, &Publish(&Fixture.Host, Definition).await).await;
-    ForceDue(&Fixture.Host, "catchup", Now() - 86400000).await;
+    let Missed = Next - 24 * HourMs;
+    ForceDue(&Fixture.Host, "catchup", Missed).await;
     let Caught = FirstFire(&Fixture.Host, "catchup").await;
+    assert_eq!(Caught.NominalUnixMs, Missed);
     FireState(&Fixture.Host, "catchup", &Caught.Id, "Submitted").await;
     assert_eq!(
         Fixture
@@ -589,15 +603,9 @@ async fn MissedOneShotRequiresReviewAndRecurringCatchupIsCoalesced() {
             .len(),
         1
     );
-    assert!(
-        Fixture
-            .Host
-            .Trigger("catchup")
-            .await
-            .unwrap()
-            .NextDueUnixMs
-            .unwrap()
-            > Now()
+    assert_eq!(
+        Fixture.Host.Trigger("catchup").await.unwrap().NextDueUnixMs,
+        Some(Next)
     );
     Fixture.Finish().await;
 }
@@ -802,6 +810,7 @@ async fn TriggerRecoveryChild() {
                     &Session,
                     &Fire.Id,
                     &RunRequest {
+                        TimeZone: None,
                         CompactionWindow: None,
                         Controls: None,
                         Compaction: None,

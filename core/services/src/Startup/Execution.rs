@@ -222,10 +222,21 @@ fn AssembleSessionTools(
 ) -> Result<Arc<Agents::AgentTools>> {
     let Tools = CapabilityTools;
     let Tools = Arc::new(Jobs::JobTools { Inner: Tools, Jobs });
+    if Tools
+        .Describe()
+        .iter()
+        .any(|Spec| Spec.Name == ArmillaryServerPorts::Clock::ToolName)
+    {
+        return Err(Fault::New(
+            "Tool.Duplicate",
+            "Another tool is named GetCurrentTime",
+        ));
+    }
     let Tools = Arc::new(Crons::CronTools {
         Inner: Tools,
         Store: Store.clone(),
         Config: Config.SessionCron.clone(),
+        HostZone: ArmillaryServerPorts::Clock::HostZone(Config.TimeZone.as_deref())?,
     });
     let Tools = Arc::new(Skills::SkillTools::New(Tools, &Config.ToolDescriptions)?);
     let Tools = Arc::new(RetrievalTools::RetrievalTools::New(

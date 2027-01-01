@@ -125,7 +125,15 @@ fn CurrencyCost(
             .iter()
             .find(|Quantity| Quantity.Metric == Price.Metric && Quantity.Unit == Price.Unit)
         else {
-            Missing.insert(Price.Metric.clone());
+            // Another capability can share the same prices. An absent free
+            // metric contributes no charge and supplies no quantity or line.
+            // A parent that deducts this metric still requires its own evidence.
+            if super::AbsoluteRate(Price)? != Amount::Zero
+                || !super::ExcludedMetrics(Price).is_empty()
+                || Usage.Quantities.iter().any(|Q| Q.Metric == Price.Metric)
+            {
+                Missing.insert(Price.Metric.clone());
+            }
             continue;
         };
         let Some(Value) = &UsageQuantity.Quantity else {

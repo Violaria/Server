@@ -1,7 +1,7 @@
-pub mod Mobile;
+mod Commands;
 mod DeviceEndpoint;
 mod DeviceHelloRecord;
-mod Commands;
+pub mod Mobile;
 pub use Commands::ParseSkillCommand;
 mod Generated;
 pub use Generated::*;

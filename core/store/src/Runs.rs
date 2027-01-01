@@ -579,9 +579,6 @@ impl Store {
                 .DecideWorkflowApproval(Key, Decision, PreviewDigest, Grant)
                 .await;
         }
-        if !["Approve", "Deny"].contains(&Decision) {
-            return Err(Fault::New("Approval.Invalid", "Invalid approval decision"));
-        }
         let mut Transaction = self.Write.Begin(&self.Pool).await.map_err(Database)?;
         let Row = sqlx::query("SELECT a.Id,a.SessionId,a.RunId,a.Body,a.State,a.Decider,a.Hook,(r.State='AwaitingPermission' OR (r.State IN ('Queued','Running') AND EXISTS(SELECT 1 FROM RunApprovalTurns t WHERE t.RunId=r.Id AND t.CallId=a.CallId))) AND NOT EXISTS(SELECT 1 FROM RunCancelIntents c WHERE c.RunId=r.Id) AND NOT EXISTS(SELECT 1 FROM RunBudgetLinks l JOIN AgentBudgetAccounts b ON b.Id=l.AccountId WHERE l.RunId=r.Id AND julianday(b.DeadlineAt)<=julianday('now')) AS CanDecide FROM Approvals a JOIN Runs r ON r.Id=a.RunId WHERE a.Id=?")
             .bind(Key).fetch_optional(&mut **Transaction).await.map_err(Database)?.ok_or_else(|| Fault::New("Approval.NotFound","Approval does not exist"))?;
@@ -592,22 +589,16 @@ impl Store {
                 "Approval is no longer pending",
             ));
         }
-        if Decision == "Approve"
-            && let Some(Preview) = &Approval.Preview
-            && PreviewDigest != Some(Preview.Digest())
-        {
-            return Err(Fault::New(
-                "Approval.PreviewMismatch",
-                "Approval must acknowledge the displayed preview digest",
-            ));
-        }
+        let Status = crate::ApprovalModes::CheckDecision(
+            &mut Transaction,
+            Key,
+            Decision,
+            Approval.Preview.as_ref(),
+            PreviewDigest,
+        )
+        .await?;
         let Suggestion = Approval.SuggestedRules.take();
-        Approval.Status = if Decision == "Approve" {
-            "Approved"
-        } else {
-            "Denied"
-        }
-        .into();
+        Approval.Status = Status.into();
         Approval.Decider = crate::ApprovalModes::ManualDecider()?;
         if let Some(Decider) = &mut Approval.Decider
             && Decision == "Approve"

@@ -559,7 +559,8 @@ flowchart TD
 
 ```sh
 python3 tools/checkBoundaries.py
-cargo test --workspace --locked
+cargo build --locked -p ArmillaryTools --bin armillaryPty
+ARMILLARY_PTY_TEST_HOLDER="${CARGO_TARGET_DIR:-$PWD/target}/debug/armillaryPty" cargo test --workspace --locked
 cargo build --release --locked -p Armillarium
 ```
 
@@ -613,4 +614,6 @@ cargo build --release --locked -p Armillarium
 
 管理员主体及其管理员密钥（持有 `Principals:Write`）拥有全部四项手机权限和全部终端。schema 62 为升级前签发的管理员密钥补齐这些权限，限定了指定终端的主体和密钥保持原范围。其他主体和密钥由管理者按上表分别配置。设备连接密钥只用于接入节点。旧接管接口还检查原节点、会话读写权限和当前绑定。
 
-升级前暂停工作并备份一致的数据库及运行目录。升级后若存在手机记录、变更、独立授权或待核对状态，请勿直接运行旧版或修改 user_version。核清操作、隔离变更后的节点并还原一致快照后再恢复服务。启用 Agent 能力还须配置 Jobs.ListPhonesDescription 和对应的 Jobs.PhoneDescriptions。自有应用需要经过审核的隔离适配器。
+升级前暂停工作并备份一致的数据库及运行目录。升级后若存在手机记录、变更、独立授权或待核对状态，请勿直接运行旧版或修改 user_version。核清操作、隔离变更后的节点并还原一致快照后再恢复服务。手机动作说明随程序提供，清单说明用 Jobs.ListPhonesDescription。升级时移除旧手机动作说明映射，检查已授权的应用与操作。自有应用需要经过审核的隔离适配器。
+
+画面观察由 PhoneObserve 提供。Jobs.PhoneReadouts 条目须同时匹配终端、绑定修订、应用、工作区和配方并开启 Visual。Models 与 Realtime 分别授权会话模型和实时连接的具体绑定修订。主模型看图时传 Screen 为 true。画面按会话图片保存与计量，网页观看独立授权。配方可把 PhoneLocator 设为 CapabilityBindings 的视觉能力别名。传入 Locate 时优先定位可见控件，未命中时通过网关调用该绑定。候选点只用于本次观察。

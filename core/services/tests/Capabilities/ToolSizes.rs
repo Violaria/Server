@@ -128,6 +128,7 @@ async fn ToolResult(
             &Session.SessionId,
             &Id(),
             RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,

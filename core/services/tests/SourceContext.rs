@@ -173,6 +173,7 @@ impl Fixture {
                 Session,
                 &ArmillaryServerPorts::Id(),
                 RunRequest {
+                    TimeZone: None,
                     CompactionWindow: None,
                     Input: Text.into(),
                     AttemptOf: None,

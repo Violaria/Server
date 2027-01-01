@@ -168,3 +168,50 @@ async fn ReplacingAndForgettingFollowTheReadRevision() {
         "Memory.RevisionConflict"
     );
 }
+
+#[tokio::test]
+async fn VerificationCountsEachOperationOnceAndFlagsConflictingEvidence() {
+    let Dir = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Dir.path()).await.unwrap();
+    let Space = Space();
+    let Written = Store
+        .WriteMemoryEntry(
+            &Space,
+            "a",
+            "write",
+            &Entry("Use tabs.", None),
+            Origin("call"),
+        )
+        .await
+        .unwrap();
+    let mut Input = MemoryVerifyInput {
+        Memory: Space.Id.clone(),
+        Entry: Written.Entry.SourceId,
+        Held: true,
+        Note: Some("Checked".into()),
+    };
+    let Verify = async |Id: &str, Input: &MemoryVerifyInput| {
+        Store
+            .VerifyMemoryEntry(
+                &Space,
+                "a",
+                Id,
+                Input,
+                Some(ArmillaryStore::VerifyOrigin {
+                    SessionId: "session-a",
+                    RunId: "run-a",
+                }),
+            )
+            .await
+            .unwrap()
+    };
+    let First = Verify("verified", &Input).await;
+    assert_eq!((First.Held, First.Failed, First.Review), (1, 0, false));
+    assert!(First.VerifiedAt.is_some());
+    assert_eq!(Verify("verified", &Input).await, First);
+    Input.Held = false;
+    Input.Note = None;
+    let Failed = Verify("disputed", &Input).await;
+    assert_eq!((Failed.Held, Failed.Failed, Failed.Review), (1, 1, true));
+    assert_eq!(Failed.VerifiedAt, First.VerifiedAt);
+}

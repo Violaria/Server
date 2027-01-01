@@ -12,6 +12,12 @@ pub struct PhoneReadoutGrant {
     Fields: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) Visual: bool,
+    /// Exact model binding allowed to see a crop on its next main turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) Models: Vec<ArmillaryProtocol::VersionRef>,
+    /// Separate permission for the exact realtime capability binding and revision.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) Realtime: Vec<ArmillaryProtocol::VersionRef>,
 }
 
 impl PhoneReadoutGrant {
@@ -23,6 +29,13 @@ impl PhoneReadoutGrant {
                 .iter()
                 .all(|S| !S.is_empty() && S.len() <= 192)
             && (self.Visual || !self.Fields.is_empty())
+            && ((self.Realtime.is_empty() && self.Models.is_empty()) || self.Visual)
+            && self.Realtime.len() + self.Models.len() <= 16
+            && self
+                .Realtime
+                .iter()
+                .chain(&self.Models)
+                .all(|R| R.Revision > 0 && !R.Id.is_empty() && R.Id.len() <= 192)
             && self.Fields.len() <= 64
             && self.Fields.iter().all(|Key| SafeAlias(Key))
     }
@@ -62,10 +75,23 @@ mod Tests {
             Workspace: "Local".into(),
             Package: "example.catalog".into(),
             Visual: false,
+            Realtime: vec![],
+            Models: vec![],
             Fields: vec!["Title".into(), "Amount".into()],
         };
         assert!(Grant.Valid());
+        let mut Additional = Grant.clone();
+        Additional.Models.push(ArmillaryProtocol::VersionRef {
+            Id: "vision".into(),
+            Revision: 1,
+        });
+        assert!(!Additional.Valid());
+        Additional.Visual = true;
+        assert!(Additional.Valid());
+        Additional.Models[0].Revision = 0;
+        assert!(!Additional.Valid());
         let mut Request = PhoneDispatch {
+            Screen: None,
             PhoneId: Grant.PhoneId.clone(),
             Package: Grant.Package.clone(),
             Action: PhoneAction::Observe,
@@ -77,6 +103,7 @@ mod Tests {
             Phase: "Execute".into(),
             DeadlineMs: 1,
             Operation: None,
+            Step: None,
         };
         assert!(Grant.Matches(&Request, "Reader", "Local"));
         assert!(!Grant.Matches(&Request, "Other", "Local"));

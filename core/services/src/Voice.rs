@@ -466,6 +466,7 @@ impl Connection {
                 &self.Session,
                 &format!("voice-{}-{Turn}", self.Name),
                 RunRequest {
+                    TimeZone: None,
                     Input: Text,
                     AttemptOf: None,
                     Workflow: None,
@@ -651,7 +652,17 @@ impl Connection {
     ) -> Result<()> {
         let (Microphone, Heard) = mpsc::channel::<Inbound>(256);
         let (Speaker, mut Replies) = mpsc::channel::<Outbound>(256);
-        let Links = self.Host.Gateway.Capabilities.Links.clone();
+        let Capabilities = &self.Host.Gateway.Capabilities;
+        let _Share = match (&Settings.ScreenSpeed, &Settings.Realtime) {
+            (Some(Speed), Some(Binding)) => Some(Capabilities.Screens.Subscribe(
+                &self.Session,
+                Binding,
+                Speed,
+                &Microphone,
+            )?),
+            _ => None,
+        };
+        let Links = Capabilities.Links.clone();
         let Name = Links.Register(Link {
             Inbound: Heard,
             Outbound: Speaker,

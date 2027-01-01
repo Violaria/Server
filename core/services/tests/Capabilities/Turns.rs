@@ -35,6 +35,7 @@ async fn StartTool(
             &Session.SessionId,
             &Id(),
             RunRequest {
+                TimeZone: None,
                 CompactionWindow: None,
                 Controls: None,
                 Compaction: None,

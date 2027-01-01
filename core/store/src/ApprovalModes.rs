@@ -18,6 +18,51 @@ pub(crate) fn NowMs() -> Result<i64> {
     .map_err(Database)
 }
 
+/// All execution owners use the original pending request in the decision
+/// transaction. A refused early approval must never turn into a delayed one.
+pub(crate) async fn CheckDecision(
+    Transaction: &mut Transaction<'_, Sqlite>,
+    Id: &str,
+    Decision: &str,
+    Preview: Option<&ToolPreview>,
+    PreviewDigest: Option<&str>,
+) -> Result<&'static str> {
+    match Decision {
+        "Deny" => return Ok("Denied"),
+        "Approve" => {}
+        _ => return Err(Fault::New("Approval.Decision", "Expected approve or deny")),
+    }
+    if let Some(Preview) = Preview {
+        if PreviewDigest != Some(Preview.Digest()) {
+            return Err(Fault::New(
+                "Approval.PreviewMismatch",
+                "Approval must acknowledge the displayed preview digest",
+            ));
+        }
+        if matches!(Preview, ToolPreview::Phone(Plan) if Plan.Phone.Action == ArmillaryProtocol::PhoneAction::SendMessage)
+        {
+            let Requested: Option<i64> = sqlx::query_scalar(
+                "SELECT RequestedMs FROM ExecutionApprovals WHERE Id=? AND State='Pending'",
+            )
+            .bind(Id)
+            .fetch_one(&mut **Transaction)
+            .await
+            .map_err(Database)?;
+            let Started = Requested.ok_or_else(|| Database("Missing approval request time"))?;
+            let Interval = ArmillaryProtocol::LimitSensitiveReviewSeconds as i64 * 1000;
+            let Elapsed = NowMs()?.saturating_sub(Started).max(0);
+            if Elapsed < Interval {
+                return Err(Fault::New(
+                    "Approval.ReviewPending",
+                    "Review the exact preview before approving this operation",
+                )
+                .Param("RemainingMs", Interval - Elapsed));
+            }
+        }
+    }
+    Ok("Approved")
+}
+
 pub(crate) fn ManualDecider() -> Result<Option<ApprovalDecider>> {
     let Some(Actor) = CommandActor() else {
         return Ok(None);
