@@ -148,6 +148,7 @@ pub trait SessionMediaPort: Send + Sync {
 #[derive(Default)]
 pub struct Control {
     pub ScreenImage: ScreenImage::Inbox,
+    pub Steps: RunSteps::Steps,
     pub Cancel: CancellationToken,
     Paused: AtomicBool,
     pub Stopping: AtomicBool,
@@ -472,6 +473,7 @@ pub mod Inputs;
 pub mod Limits;
 pub mod Orchestration;
 pub mod RunPolicy;
+pub mod RunSteps;
 mod Services;
 pub mod ToolAttributePolicy;
 pub mod ToolImages;

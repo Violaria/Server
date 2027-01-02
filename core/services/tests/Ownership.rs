@@ -218,6 +218,7 @@ async fn AcceptedRequestIsReturnedBeforeReboundWorkspaceValidation() {
         Workflow: None,
         Input: "hello".into(),
         AttemptOf: None,
+        Driven: None,
         Attachments: None,
     };
     // An accepted request survived a crash before dispatch. Startup classifies it interrupted.
@@ -265,6 +266,7 @@ async fn AcceptedRequestIsReturnedBeforeReboundWorkspaceValidation() {
                 Workflow: None,
                 Input: "changed".into(),
                 AttemptOf: None,
+                Driven: None,
                 Attachments: None,
             }
         )

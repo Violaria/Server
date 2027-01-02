@@ -127,6 +127,7 @@ async fn Read(Host: &Arc<Host>, Session: &str, Path: &str) -> Value {
                 Skill: None,
                 Input,
                 AttemptOf: None,
+                Driven: None,
                 Workflow: None,
                 Attachments: None,
             },

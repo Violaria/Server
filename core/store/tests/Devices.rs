@@ -431,6 +431,10 @@ async fn PhoneIdentitiesBelongToOneNodeAndEnrollment() {
     let Store = Store::Open(Dir.path()).await.unwrap();
     let Db = Connect(Dir.path()).await;
     sqlx::raw_sql(concat!(
+        include_str!("../schema/rollback/69-ScreenTime.sql"),
+        "\n",
+        include_str!("../schema/rollback/68-ScreenInputs.sql"),
+        "\n",
         include_str!("../schema/rollback/67-ApprovalReview.sql"),
         "\n",
         include_str!("../schema/rollback/66-DeviceScreens.sql"),
@@ -950,4 +954,146 @@ async fn ScreensAreScopedToBothDevicesAndClaimSourcesExclusively() {
         .await
         .unwrap();
     assert_eq!(Store.ScreenTargets("owner").await.unwrap().Targets.len(), 1);
+}
+
+#[tokio::test]
+async fn OneInputBelongsToOneComputerAndItsPlacementsEndWithIt() {
+    use ArmillaryProtocol::{ScreenAssignment, ScreenInput, ScreenInputRef, ScreenPlacementRecord};
+    let Directory = tempfile::tempdir().unwrap();
+    let Store = Store::Open(Directory.path()).await.unwrap();
+    let Node = Join(&Store, "owner", "Capture").await;
+    let Receiver = Store.RegisterScreenDevice("owner", "Test").await.unwrap();
+    let Registration = uuid::Uuid::new_v4().to_string();
+    let mut Report = PhoneCapabilities(&Registration);
+    Report.ScreenRegistration = Some(Registration.clone());
+    Store
+        .RecordCapabilities(&Node, &Report, None)
+        .await
+        .unwrap();
+    let Screen: ScreenAssignment = serde_json::from_value(serde_json::json!({
+        "DeviceId":Receiver.Id,"NodeId":Node,
+        "Configuration":{"TargetId":"screen-new","BindingRevision":1,"Revision":0,"Name":"First",
+        "Source":{"Driver":"Picture","Endpoint":"one","Settings":{"VideoMode":"A"}},"Input":{"Driver":"ReadOnly","Endpoint":"none","Settings":{}},"Extras":[]}
+    }))
+    .unwrap();
+    let Screen = Store
+        .AssignScreen("owner", Screen, &Registration)
+        .await
+        .unwrap();
+    let Input: ScreenInput = serde_json::from_value(serde_json::json!({
+        "DeviceId":Receiver.Id,"NodeId":Node,"Revision":0,"Input":{"Driver":"Module","Endpoint":"one","Settings":{}}
+    }))
+    .unwrap();
+    let Save = |Input| Store.AssignScreenInput("owner", Input, &Registration);
+    assert!(
+        Store
+            .AssignScreenInput("owner", Input.clone(), "stale")
+            .await
+            .is_err()
+    );
+    let First = Save(Input.clone()).await.unwrap();
+    assert_eq!(First.Revision, 1);
+    // Neither a second input for this computer nor this module for another.
+    assert_eq!(Save(Input.clone()).await.unwrap_err().Code, "Phone.Busy");
+    let mut Elsewhere = Input.clone();
+    Elsewhere.DeviceId = Node.clone();
+    assert_eq!(Save(Elsewhere).await.unwrap_err().Code, "Phone.Busy");
+
+    let Record = |Input: &ScreenInput, Screen: &ScreenAssignment| -> ScreenPlacementRecord {
+        serde_json::from_value(serde_json::json!({
+            "TargetId":Screen.Configuration.TargetId,"Revision":Screen.Configuration.Revision,
+            "Placement":{"InputRevision":Input.Revision,"Area":{"Left":0,"Top":0,"Width":500000,"Height":1000000},"MaximumError":90,"ErrorLimit":600}
+        }))
+        .unwrap()
+    };
+    let Place = async |Store: &ArmillaryStore::Store| {
+        Store
+            .ScreenTargets("owner")
+            .await
+            .unwrap()
+            .Targets
+            .remove(0)
+            .Placement
+    };
+    let Measured = Record(&First, &Screen);
+    let Keep = [Measured.clone()];
+    assert_eq!(
+        Store.MeasurableScreens("owner", &First).await.unwrap(),
+        std::slice::from_ref(&Screen.Configuration)
+    );
+    Store
+        .RecordPlacements("owner", &First, &Keep)
+        .await
+        .unwrap();
+    assert_eq!(Place(&Store).await, Some(Measured.Placement.clone()));
+    // A new name leaves the screen where it is; another picture mode does not.
+    let mut Renamed = Screen.clone();
+    Renamed.Configuration.Name = "Other".into();
+    let mut Renamed = Store
+        .AssignScreen("owner", Renamed, &Registration)
+        .await
+        .unwrap();
+    assert_eq!(Renamed.Placement, Some(Measured.Placement));
+    assert_eq!(Place(&Store).await, Renamed.Placement);
+    assert!(
+        Store
+            .RecordPlacements("owner", &First, &Keep)
+            .await
+            .is_err()
+    );
+    assert_eq!(Place(&Store).await, Renamed.Placement);
+    Renamed
+        .Configuration
+        .Source
+        .Settings
+        .insert("VideoMode".into(), "B".into());
+    let Changed = Store
+        .AssignScreen("owner", Renamed, &Registration)
+        .await
+        .unwrap();
+    assert!(Changed.Placement.is_none());
+    assert!(Place(&Store).await.is_none());
+
+    Store
+        .RecordPlacements("owner", &First, &[Record(&First, &Changed)])
+        .await
+        .unwrap();
+    // A place the system tells leaves the others as they are.
+    Store.LocateScreens("owner", &First, &[]).await.unwrap();
+    assert!(Place(&Store).await.is_some());
+    // Other settings of the same module leave the screens where they are.
+    let mut Tuned = First.clone();
+    Tuned.Input.Settings.insert("Speed".into(), "Fast".into());
+    let Second = Save(Tuned).await.unwrap();
+    assert_eq!(Second.Revision, 2);
+    let Kept = Record(&Second, &Changed).Placement;
+    assert_eq!(Place(&Store).await, Some(Kept.clone()));
+    assert!(Save(First.clone()).await.is_err());
+    assert_eq!(Place(&Store).await, Some(Kept));
+    let Name = |Revision| ScreenInputRef {
+        DeviceId: Receiver.Id.clone(),
+        Revision,
+    };
+    assert!(Store.ScreenInput("owner", &Name(1)).await.is_err());
+    assert!(Store.ScreenInput("other", &Name(2)).await.is_err());
+    Store
+        .RecordPlacements("owner", &Second, &[Record(&Second, &Changed)])
+        .await
+        .unwrap();
+    // Another module has to measure them again.
+    let mut Swapped = Second;
+    Swapped.Input.Endpoint = "another".into();
+    Save(Swapped).await.unwrap();
+    assert!(Place(&Store).await.is_none());
+    assert!(Store.RemoveScreenInput("other", &Name(3)).await.is_err());
+    Store.RemoveScreenInput("owner", &Name(3)).await.unwrap();
+    assert!(Place(&Store).await.is_none());
+    assert!(
+        Store
+            .ScreenTargets("owner")
+            .await
+            .unwrap()
+            .Inputs
+            .is_empty()
+    );
 }

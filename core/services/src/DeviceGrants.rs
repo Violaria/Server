@@ -42,6 +42,15 @@ impl<'a> DeviceGrants<'a> {
 }
 
 impl DeviceGrants<'_> {
+    /// A computer's screens need a grant that names the computer. Neither
+    /// omitted grants nor the entry for every device include them.
+    pub(crate) fn NamesScreen(&self, Computer: &str, Ability: &DeviceAbility) -> bool {
+        self.0.into_iter().flatten().any(|Grant| {
+            Grant.Device == Computer
+                && Grant.Abilities.contains(&DeviceAbility::Watch)
+                && Grant.Abilities.contains(Ability)
+        })
+    }
     pub(crate) fn HasPhones(&self) -> bool {
         match self.1 {
             Some(Phones) => !Phones.is_empty(),
@@ -110,6 +119,31 @@ impl DeviceGrants<'_> {
 mod Tests {
     use super::*;
     use ArmillaryProtocol::{PhoneResource, PhoneResourceGrant};
+
+    #[test]
+    fn OnlyANamedComputerShowsItsScreens() {
+        let Read = |Value| -> Vec<RecipeDeviceGrant> { serde_json::from_value(Value).unwrap() };
+        let Grants = Read(json!([
+            {"Device":"*","Abilities":["Commands","Watch","Operate"]},
+            {"Device":"A","Abilities":["Watch"]},
+            {"Device":"B","Abilities":["Watch","Operate"]},
+            {"Device":"C","Abilities":["Operate"]}
+        ]));
+        let Named = DeviceGrants(Some(&Grants), None);
+        for (Computer, Watch, Operate) in [
+            ("A", true, false),
+            ("B", true, true),
+            ("C", false, false),
+            ("D", false, false),
+        ] {
+            assert_eq!(Named.NamesScreen(Computer, &DeviceAbility::Watch), Watch);
+            assert_eq!(
+                Named.NamesScreen(Computer, &DeviceAbility::Operate),
+                Operate
+            );
+        }
+        assert!(!DeviceGrants(None, None).NamesScreen("A", &DeviceAbility::Watch));
+    }
 
     #[test]
     fn PhoneConversionKeepsOriginalNodeAndNeverAddsDeviceAbilities() {

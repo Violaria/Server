@@ -83,6 +83,8 @@ mod RunEffects;
 use RunEffects::CommandActor;
 pub use RunEffects::WithCommandActor;
 mod Runs;
+mod ScreenTime;
+pub use ScreenTime::ScreenActivity;
 mod SessionBranches;
 mod SessionHistory;
 mod SessionMetadata;
@@ -355,6 +357,14 @@ const Migrations: &[(i64, SchemaStep)] = &[
     (
         67,
         SchemaStep::Script(include_str!("../schema/67-ApprovalReview.sql")),
+    ),
+    (
+        68,
+        SchemaStep::Script(include_str!("../schema/68-ScreenInputs.sql")),
+    ),
+    (
+        69,
+        SchemaStep::Script(include_str!("../schema/69-ScreenTime.sql")),
     ),
 ];
 /// The oldest schema a backup may hold.

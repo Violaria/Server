@@ -7,7 +7,7 @@ use ArmillaryServerPorts::{
 use async_trait::async_trait;
 mod Gateway;
 mod Governed;
-mod ScreenFrames;
+pub(crate) mod ScreenFrames;
 pub(crate) mod ScreenLocator;
 pub(crate) use Governed::CapabilityInvocation;
 
@@ -92,6 +92,10 @@ pub(crate) fn Assemble(
         Artifacts: Arc::new(Store.clone()),
     }));
     Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::ComfyUiVideo {
+        Transport: Driver.Transport.clone(),
+        Artifacts: Arc::new(Store.clone()),
+    }));
+    Drivers.push(Arc::new(ArmillaryDrivers::Capabilities::GeminiListen {
         Transport: Driver.Transport.clone(),
         Artifacts: Arc::new(Store.clone()),
     }));

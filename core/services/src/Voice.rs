@@ -5,13 +5,17 @@
 use crate::CapabilityRouting::CapabilityInvocation;
 use crate::*;
 use ArmillaryServerPorts::Gateway::Ledger::DispatchAuthority;
-use ArmillaryServerPorts::Realtime::{Inbound, Link, Outbound};
 use ArmillaryServerPorts::StableJson;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 mod Detector;
+mod Meter;
+pub(crate) use Meter::Voices;
+mod Provider;
+mod Work;
 use Detector::{Detector as Utterances, Sentences, Signal};
+use Work::{Following, Meaning, Step};
 
 /// Reply audio the client may still be about to play when it reports.
 const PlaybackLag: u64 = 300;
@@ -51,6 +55,7 @@ fn Frame(Type: VoiceHostFrameType) -> VoiceHostFrame {
         RunId: None,
         SampleRate: None,
         HeardMilliseconds: None,
+        Allowance: None,
         Error: None,
     }
 }
@@ -63,6 +68,8 @@ struct Connection {
     Name: String,
     Context: SessionContext,
     Outbound: mpsc::Sender<VoiceOutbound>,
+    /// The inputs this connection queued for a Run already underway.
+    Queued: std::sync::Mutex<Vec<String>>,
 }
 
 impl Connection {
@@ -123,6 +130,7 @@ struct Pipeline {
     Transcribe: ResolvedCapability,
     Synthesize: ResolvedCapability,
     Convert: Option<ResolvedCapability>,
+    Decide: Option<ResolvedCapability>,
     Language: Option<String>,
 }
 
@@ -227,9 +235,12 @@ impl ServerCore {
                 Control: Arc::new(Control::default()),
             },
             Outbound,
+            Queued: Default::default(),
         };
         // The connection keeps an anonymous Session attached while it is open.
         let _Attachment = self.Sessions.Attach(Session);
+        let Connection = Arc::new(Connection);
+        let Inbound = Connection.Metered(Inbound).await?;
         match Settings.Mode {
             VoiceMode::Pipeline => {
                 let Required = |Target: Option<ResolvedCapability>| {
@@ -241,12 +252,14 @@ impl ServerCore {
                     Transcribe: Required(Bind(&Settings.Transcribe).await?)?,
                     Synthesize: Required(Bind(&Settings.Synthesize).await?)?,
                     Convert: Bind(&Settings.ConvertVoice).await?,
+                    Decide: Bind(&Settings.Decide).await?,
                     Language: Settings.Language.clone(),
                 };
                 for (Target, Capability) in [
                     (Some(&Pipeline.Transcribe), "Audio.Transcribe"),
                     (Some(&Pipeline.Synthesize), "Audio.Synthesize"),
                     (Pipeline.Convert.as_ref(), "Audio.ConvertVoice"),
+                    (Pipeline.Decide.as_ref(), "Text.Decide"),
                 ] {
                     if let Some(Target) = Target
                         && Target.Capability.Id != Capability
@@ -258,9 +271,7 @@ impl ServerCore {
                         .Param("Capability", Capability));
                     }
                 }
-                Arc::new(Connection)
-                    .Pipeline(Arc::new(Pipeline), Inbound)
-                    .await
+                Connection.Pipeline(Arc::new(Pipeline), Inbound).await
             }
             VoiceMode::Provider => {
                 let Target = Bind(&Settings.Realtime).await?.ok_or_else(|| {
@@ -276,9 +287,7 @@ impl ServerCore {
                     )
                     .Param("Capability", "Audio.Realtime"));
                 }
-                Arc::new(Connection)
-                    .Provider(Target, &Settings, Inbound)
-                    .await
+                Connection.Provider(Target, &Settings, Inbound).await
             }
         }
     }
@@ -458,100 +467,65 @@ impl Connection {
         if Text.is_empty() {
             return Ok(None);
         }
-        let mut Changed = self.Host.EventsChanged(&self.Caller, &self.Session).await?;
-        let Run = self
-            .Host
-            .StartRun(
-                &self.Caller,
-                &self.Session,
-                &format!("voice-{}-{Turn}", self.Name),
-                RunRequest {
-                    TimeZone: None,
-                    Input: Text,
-                    AttemptOf: None,
-                    Workflow: None,
-                    Skill: None,
-                    Compaction: None,
-                    Controls: None,
-                    Attachments: None,
-                    CompactionWindow: None,
-                },
-            )
-            .await?;
-        if Report
-            .send(Progress::Run {
-                Turn,
-                Run: Run.Id.clone(),
-            })
-            .await
-            .is_err()
-        {
-            return Ok(Some(Run.Id));
+        if let Some(Decide) = &Pipeline.Decide {
+            match self.Meant(Decide, Turn, &Text, Cancel).await? {
+                Meaning::Work => {}
+                Meaning::Nothing => return Ok(None),
+                Meaning::Stop => {
+                    self.StopWork().await?;
+                    return Ok(None);
+                }
+            }
         }
+        let mut Following = self.Follow().await?;
+        Following.Of(self
+            .Ask(&format!("voice-{}-{Turn}", self.Name), Text)
+            .await?);
         let (Sentence, Sentences) = mpsc::channel::<String>(32);
         let Speaker = self.Speak(Pipeline, Turn, Sentences, Report, Cancel);
-        let Reader = self.Follow(&Run.Id, Turn, &mut Changed, Sentence, Cancel);
+        let Reader = self.Read(&mut Following, Turn, Report, Sentence, Cancel);
         let (Read, Spoke) = tokio::join!(Reader, Speaker);
-        Read.and(Spoke).map(|()| Some(Run.Id))
+        Read.and(Spoke).map(|()| Following.Run)
     }
 
     /// Streams the Run's reply text and hands each finished sentence to the speaker.
-    async fn Follow(
+    async fn Read(
         &self,
-        Run: &str,
+        Following: &mut Following<'_>,
         Turn: u64,
-        Changed: &mut ArmillaryStore::Subscription,
+        Report: &mpsc::Sender<Progress>,
         Sentence: mpsc::Sender<String>,
         Cancel: &CancellationToken,
     ) -> Result<()> {
-        let mut After = 0u64;
         let mut Splitter = Sentences::default();
         loop {
-            let Page = self
-                .Host
-                .Events(&self.Caller, &self.Session, After, LimitEventPage as u32)
-                .await?;
-            let Full = Page.len() == LimitEventPage as usize;
-            for Event in Page {
-                After = Event
-                    .Sequence
-                    .parse()
-                    .map_err(|_| Fault::New("Event.Sequence", "Invalid event sequence"))?;
-                if Event.RunId.as_deref() != Some(Run) {
-                    continue;
-                }
-                match Event.Type.as_str() {
-                    "Model.Text" => {
-                        let Text = Words(&Event.Payload["Text"]).to_owned();
-                        for Finished in Splitter.Push(&Text) {
-                            if Sentence.send(Finished).await.is_err() {
-                                return Ok(());
-                            }
-                        }
-                        self.Text(VoiceHostFrameType::Reply, Turn, Text).await;
-                    }
-                    "Run.State"
-                        if !matches!(
-                            Event.Payload["State"].as_str(),
-                            Some("Queued" | "Running" | "AwaitingPermission")
-                        ) =>
-                    {
-                        if let Some(Last) = Splitter.Finish()
-                            && Sentence.send(Last).await.is_err()
-                        {
-                            return Ok(());
-                        }
+            let Step = tokio::select! {
+                () = Cancel.cancelled() => return Ok(()),
+                Step = Following.Next() => Step?,
+            };
+            match Step {
+                Step::Started(Run) => {
+                    if Report.send(Progress::Run { Turn, Run }).await.is_err() {
                         return Ok(());
                     }
-                    _ => {}
                 }
-            }
-            if Full {
-                continue;
-            }
-            tokio::select! {
-                () = Cancel.cancelled() => return Ok(()),
-                () = Changed.Changed() => {}
+                Step::Said(Text) => {
+                    for Finished in Splitter.Push(&Text) {
+                        if Sentence.send(Finished).await.is_err() {
+                            return Ok(());
+                        }
+                    }
+                    self.Text(VoiceHostFrameType::Reply, Turn, Text).await;
+                }
+                Step::Acted | Step::Asked => {}
+                Step::Ended(_) => {
+                    if let Some(Last) = Splitter.Finish()
+                        && Sentence.send(Last).await.is_err()
+                    {
+                        return Ok(());
+                    }
+                    return Ok(());
+                }
             }
         }
     }
@@ -641,155 +615,6 @@ fn Mono(Bytes: &[u8]) -> Result<(Vec<u8>, u32)> {
         Out.extend_from_slice(&((Sum / Channels as i64) as i16).to_le_bytes());
     }
     Ok((Out, Rate))
-}
-
-impl Connection {
-    async fn Provider(
-        self: Arc<Self>,
-        Target: ResolvedCapability,
-        Settings: &VoiceSettings,
-        mut Inbound: mpsc::Receiver<VoiceInbound>,
-    ) -> Result<()> {
-        let (Microphone, Heard) = mpsc::channel::<Inbound>(256);
-        let (Speaker, mut Replies) = mpsc::channel::<Outbound>(256);
-        let Capabilities = &self.Host.Gateway.Capabilities;
-        let _Share = match (&Settings.ScreenSpeed, &Settings.Realtime) {
-            (Some(Speed), Some(Binding)) => Some(Capabilities.Screens.Subscribe(
-                &self.Session,
-                Binding,
-                Speed,
-                &Microphone,
-            )?),
-            _ => None,
-        };
-        let Links = Capabilities.Links.clone();
-        let Name = Links.Register(Link {
-            Inbound: Heard,
-            Outbound: Speaker,
-        })?;
-        let mut Input = json!({"Link":Name});
-        if let Some(Instructions) = &Settings.Instructions {
-            Input["Instructions"] = json!(Instructions);
-        }
-        if let Some(Voice) = &Settings.Voice {
-            Input["Voice"] = json!(Voice);
-        }
-        // The call is driven alone: forwarding and recording run in their own
-        // tasks, so the call is never left unpolled while it holds the store.
-        let Forwarder = tokio::spawn(async move {
-            while let Some(Message) = Inbound.recv().await {
-                let Sent = match Message {
-                    VoiceInbound::Audio(Audio) => Inbound::Audio(Audio),
-                    VoiceInbound::Frame(Frame) => match &Frame.Played {
-                        Some(Played) => Inbound::Played {
-                            Turn: Played.Turn,
-                            Milliseconds: Played.Milliseconds,
-                        },
-                        // Stop ends the provider session and settles its call.
-                        None if Frame.Type == "Stop" => break,
-                        None => continue,
-                    },
-                };
-                if Microphone.send(Sent).await.is_err() {
-                    break;
-                }
-            }
-        });
-        let Relayer = {
-            let Connection = self.clone();
-            let Target = Target.clone();
-            tokio::spawn(async move {
-                // Where each interrupted reply was cut, until its turn is recorded.
-                let mut Cuts = std::collections::HashMap::new();
-                while let Some(Reply) = Replies.recv().await {
-                    Connection.Relay(&Target, Reply, &mut Cuts).await;
-                }
-            })
-        };
-        self.Ready().await;
-        let Never = CancellationToken::new();
-        let Result = self.Call(&Target, "Realtime", &Input, &Never).await;
-        // A link the driver never took still holds the reply sender.
-        Links.Forget(&Name);
-        Forwarder.abort();
-        if Relayer.await.is_err() {
-            eprintln!("Voice turn recording stopped");
-        }
-        match Result {
-            Ok(_) => Ok(()),
-            Err(Error) => {
-                self.Fail(&Error).await;
-                Err(Error)
-            }
-        }
-    }
-
-    async fn Relay(
-        &self,
-        Target: &ResolvedCapability,
-        Reply: Outbound,
-        Cuts: &mut std::collections::HashMap<u64, u64>,
-    ) {
-        match Reply {
-            Outbound::Speaking(Speaking) => self.Speaking(Speaking).await,
-            Outbound::Heard { Turn, Text } => {
-                self.Text(VoiceHostFrameType::Heard, Turn, Text).await
-            }
-            Outbound::Reply { Turn, Text } => {
-                self.Text(VoiceHostFrameType::Reply, Turn, Text).await
-            }
-            Outbound::Audio { Turn, Rate, Pcm } => {
-                self.Tell(VoiceOutbound::Audio { Turn, Rate, Pcm }).await
-            }
-            Outbound::Interrupted {
-                Turn,
-                HeardMilliseconds,
-            } => {
-                Cuts.insert(Turn, HeardMilliseconds);
-                self.Interrupted(Turn, HeardMilliseconds).await;
-            }
-            Outbound::TurnEnded {
-                Turn,
-                User,
-                Assistant,
-                Interrupted,
-            } => {
-                let Recorded = self
-                    .Host
-                    .Store
-                    .RecordVoiceExchange(
-                        &self.Session,
-                        ArmillaryStore::VoiceExchange {
-                            Key: &format!("voice-{}-{Turn}", self.Name),
-                            User: &User,
-                            Assistant: &Assistant,
-                            Detail: json!({"Binding":{"Id":Target.Binding.Id,"Revision":Target.Binding.Revision},"Model":Target.Binding.Model,"Turn":Turn,"Interrupted":Interrupted}),
-                        },
-                    )
-                    .await;
-                let Run = match Recorded {
-                    Ok(Run) => Run,
-                    Err(Error) => return self.Fail(&Error).await,
-                };
-                // The assistant message holds what the user heard; the mark says where it was cut.
-                if let Some(Heard) = Cuts.remove(&Turn).filter(|_| Interrupted) {
-                    let Marked = self
-                        .Host
-                        .Store
-                        .RecordVoiceInterruption(
-                            &self.Session,
-                            &Run,
-                            json!({"RunId":Run,"Turn":Turn,"HeardMilliseconds":Heard,"HeardText":Assistant}),
-                        )
-                        .await;
-                    if let Err(Error) = Marked {
-                        self.Fail(&Error).await;
-                    }
-                }
-                self.Ended(Turn, Some(Run)).await;
-            }
-        }
-    }
 }
 
 #[cfg(test)]

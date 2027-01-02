@@ -24,6 +24,15 @@ const Cancellation: Duration = Duration::from_secs(10);
 const Silence: Duration = Duration::from_secs(90);
 /// How long the start of a Run waits for a folder's instructions.
 const Description: Duration = Duration::from_secs(5);
+/// How long a recall or a screen call may take.
+const Brief: Duration = Duration::from_secs(3);
+/// Opening a capture device and making a readable picture takes longer.
+const Reading: Duration = Duration::from_secs(8);
+/// One step: its longest drag, the picture before it and the one after it.
+const Step: Duration = Duration::from_secs(30);
+/// Calibration moves the pointer through a few dozen points and watches each.
+/// It ends before the request that asked for it does.
+const Calibration: Duration = Duration::from_secs(50);
 
 /// Refuses a path of a device that lies in one of its folders mounted read-only.
 pub(crate) fn Writable(Device: &ArmillaryProtocol::DeviceView, Path: &str) -> Result<()> {
@@ -483,7 +492,17 @@ impl Devices {
             return Outcome::Offline;
         }
         let Recall = Call.Kind == DeviceCallKind::Recall;
-        let Bounded = Recall || Call.Kind == DeviceCallKind::Screen;
+        let Bound = match (&Call.Kind, &Call.Call) {
+            (DeviceCallKind::Screen, Some(Tool)) => Some(match Tool.Name.as_str() {
+                "ScreenCalibration" => Calibration,
+                "ScreenOperation" => Step,
+                "ScreenInputHandoff" | "ScreenClipboard" | "ScreenSound" => Reading,
+                "ScreenCapture" if Tool.Arguments["Readable"] == true => Reading,
+                _ => Brief,
+            }),
+            (DeviceCallKind::Screen | DeviceCallKind::Recall, _) => Some(Brief),
+            _ => None,
+        };
         let Id = Call.Id.clone();
         let (Reply, mut Answer) = oneshot::channel();
         let mut Online = {
@@ -550,11 +569,17 @@ impl Devices {
             tokio::time::sleep(Cancellation).await;
         };
         tokio::pin!(Cancelled);
+        let Expired = async {
+            match Bound {
+                Some(Limit) => tokio::time::sleep(Limit).await,
+                None => std::future::pending().await,
+            }
+        };
         let Outcome = tokio::select! {
             Reply = &mut Answer => Reply.map_or(Outcome::Lost, |Reply| Outcome::Reply(Box::new(Reply))),
             _ = &mut Cancelled => Outcome::Cancelled,
             _ = &mut Gone => Outcome::Lost,
-            _ = tokio::time::sleep(Duration::from_secs(3)), if Bounded => Outcome::Lost,
+            () = Expired => Outcome::Lost,
         };
         if let Some(Line) = self.Lock().get_mut(Device) {
             Line.Pending.remove(&Id);

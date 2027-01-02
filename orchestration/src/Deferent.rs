@@ -85,6 +85,7 @@ impl Execution<'_> {
                 if Parked.is_none()
                     && Workflow.is_none()
                     && Compaction.is_none()
+                    && !Context.Control.Steps.Driven()
                     && SourceContext::Enabled(&Context.Snapshot) =>
             {
                 self.PrepareSourceMemory(&mut Context, Journal.as_ref(), Deadline)
@@ -145,6 +146,10 @@ impl Execution<'_> {
             )
             .await
             .map(|()| None)
+        } else if Context.Control.Steps.Driven() {
+            self.Drive(&Context, Journal.as_ref(), Deadline, Parked)
+                .await
+                .map(|()| None)
         } else {
             self.Execute(&Context, Journal.as_ref(), Deadline, Parked)
                 .await
@@ -239,7 +244,7 @@ impl Execution<'_> {
     /// `within` for tool calls: at the deadline the execution is cancelled and
     /// its calls get time to stop and record what they did, so that an effect is
     /// left unknown only when its tool cannot say.
-    async fn Settled<T>(
+    pub(crate) async fn Settled<T>(
         &self,
         Context: &SessionContext,
         Deadline: tokio::time::Instant,
@@ -495,7 +500,11 @@ impl Execution<'_> {
         .await?;
         Ok(Some(self.CompletedTools(Journal, &Calls).await?))
     }
-    async fn CompletedTools(&self, Journal: &dyn ToolJournal, Calls: &[ToolCall]) -> Result<bool> {
+    pub(crate) async fn CompletedTools(
+        &self,
+        Journal: &dyn ToolJournal,
+        Calls: &[ToolCall],
+    ) -> Result<bool> {
         Journal.Checkpoint("ToolsCompleted").await?;
         let mut Woke = false;
         for Call in Calls

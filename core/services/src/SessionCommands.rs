@@ -106,6 +106,74 @@ impl ServerCore {
     pub async fn Cancel(&self, Caller: &Caller, Key: &str) -> Result<RunView> {
         self.Sessions.Cancel(self, Caller, Key).await
     }
+    /// Hands a driven Run its next step and waits a while for the result.
+    pub async fn StepRun(
+        &self,
+        Caller: &Caller,
+        Run: &str,
+        Call: &ToolCall,
+    ) -> Result<RunStepView> {
+        use base64::Engine;
+        let Control = self.Sessions.Driven(Caller, Run).await?;
+        let Answer = Control.Steps.Offer(Call, crate::Limits::StepWait).await?;
+        Ok(match Answer {
+            None => RunStepView {
+                Result: None,
+                Jpeg: None,
+            },
+            Some(Answer) => RunStepView {
+                Result: Some(Answer.Result),
+                Jpeg: Answer
+                    .Picture
+                    .map(|Bytes| base64::engine::general_purpose::STANDARD.encode(Bytes)),
+            },
+        })
+    }
+    /// The client of a driven Run sends no further step.
+    pub async fn FinishRun(&self, Caller: &Caller, Run: &str) -> Result<RunView> {
+        self.Sessions.Driven(Caller, Run).await?.Steps.Finish();
+        self.Store.Run(Run).await
+    }
+    /// Ends the runs that use a phone or computer and closes the voice of
+    /// their Sessions.
+    pub async fn EndDeviceWork(
+        &self,
+        Caller: &Caller,
+        Device: &str,
+    ) -> Result<ArmillaryProtocol::DeviceWorkEnded> {
+        Caller.RequireScope(&Scope::SessionsWrite)?;
+        let mut Runs = vec![];
+        let Users = match self.Jobs.Manager() {
+            Some(Jobs) => Jobs.DeviceUsers(Device).await,
+            None => vec![],
+        };
+        for (Session, Run) in Users {
+            // Work of a Session the caller does not reach stays as it is.
+            if self.Identity.Reach(Caller, &Session).await.is_err() {
+                continue;
+            }
+            self.Voices.End(&Session);
+            self.Cancel(Caller, &Run).await?;
+            Runs.push(Run);
+        }
+        // A call may go on watching a screen after the Run that observed it.
+        for Session in self.Gateway.Capabilities.Screens.Watching(Device) {
+            if self.Identity.Reach(Caller, &Session).await.is_ok() {
+                self.Voices.End(&Session);
+            }
+        }
+        Ok(ArmillaryProtocol::DeviceWorkEnded { Runs })
+    }
+    /// Deletes the phone and computer screen pictures a Session kept.
+    pub async fn ClearScreenPictures(
+        &self,
+        Caller: &Caller,
+        Session: &str,
+    ) -> Result<ArmillaryProtocol::ScreenPicturesCleared> {
+        Caller.RequireScope(&Scope::SessionsWrite)?;
+        self.Identity.Reach(Caller, Session).await?;
+        self.Store.ClearScreenPictures(Session).await
+    }
     pub async fn StartRun(
         self: &Arc<Self>,
         Caller: &Caller,
@@ -180,6 +248,9 @@ impl ServerCore {
             crate::SessionConfiguration::ApplyInstructions(&mut Snapshot, Run.Settings.as_ref());
         }
         let Control = Arc::new(Control::default());
+        if Request.Driven == Some(true) {
+            Control.Steps.Open();
+        }
         if matches!(View.State, SessionState::Paused | SessionState::Pausing) {
             Control.Pause();
         }

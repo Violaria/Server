@@ -25,6 +25,7 @@ impl Store {
             TimeZone: None,
             Input: Exchange.User.to_owned(),
             AttemptOf: None,
+            Driven: None,
             Workflow: None,
             Skill: None,
             Compaction: None,
@@ -53,6 +54,18 @@ impl Store {
             .ok_or_else(|| Fault::New("Session.NotFound", "Session does not exist"))?;
         if Row.get::<String, _>("State") != "Active" {
             return Err(Fault::New("Session.NotActive", "Session is not active"));
+        }
+        // A Run at work owns the end of the conversation until it is over.
+        let Working: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Runs WHERE SessionId=? AND State IN ('Queued','Running','AwaitingPermission'))")
+            .bind(Session)
+            .fetch_one(&mut **Transaction)
+            .await
+            .map_err(Database)?;
+        if Working {
+            return Err(Fault::New(
+                "Run.Active",
+                "Session already has an active Run",
+            ));
         }
         let Run = Id();
         let Settings =

@@ -91,7 +91,7 @@ impl Provider for VllmVision {
         let Text = CompleteText(Body)?;
         Ok((
             json!({"Text":Text,"Source":Input["Source"]}),
-            json!({"Preview":Text.chars().take(512).collect::<String>(),"Source":Input["Source"]}),
+            json!({"Preview":super::Preview(Text),"Source":Input["Source"]}),
         ))
     }
 }
@@ -141,7 +141,7 @@ impl Provider for QwenAsr {
             .ok_or_else(|| InvalidOutput("Qwen ASR response has no supported language marker"))?;
         Ok((
             json!({"Text":Text,"Language":Language,"Source":Input["Source"]}),
-            json!({"Language":Language,"Preview":Text.chars().take(512).collect::<String>(),"Source":Input["Source"]}),
+            json!({"Language":Language,"Preview":super::Preview(Text),"Source":Input["Source"]}),
         ))
     }
 }

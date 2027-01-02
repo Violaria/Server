@@ -145,6 +145,7 @@ impl Fixture {
                     Input: Text.into(),
                     Workflow: None,
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 },
             )

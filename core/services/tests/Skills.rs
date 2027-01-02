@@ -158,6 +158,7 @@ impl Fixture {
                     Skill: None,
                     Input: Text.into(),
                     AttemptOf: None,
+                    Driven: None,
                     Workflow: None,
                     Attachments: None,
                 },
@@ -419,6 +420,7 @@ async fn UnsupportedFeaturesAndOversizedSnapshotAreRejected() {
                     Skill: None,
                     Input: "invoke review".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Workflow: None,
                     Attachments: None,
                 }
@@ -504,6 +506,7 @@ async fn ExplicitInputIsAtomicPinnedAndDoesNotGrantTools() {
                 Args: Some("x".into()),
             }),
             AttemptOf: None,
+            Driven: None,
             Workflow: None,
             Attachments: None,
         };
@@ -547,6 +550,7 @@ async fn ExplicitInputIsAtomicPinnedAndDoesNotGrantTools() {
         Input: Input.into(),
         Skill: ParseSkillCommand(Input),
         AttemptOf: None,
+        Driven: None,
         Workflow: None,
         Attachments: None,
     };
@@ -614,6 +618,7 @@ async fn UserOnlySkillAndLiteralSlashAreDistinctAndEmptyBodyIsExternal() {
             },
             Workflow: None,
             AttemptOf: None,
+            Driven: None,
             Attachments: None,
         };
         Fixture

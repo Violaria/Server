@@ -240,6 +240,7 @@ impl Fixture {
                     Workflow: None,
                     Input: "Launch".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 },
             )

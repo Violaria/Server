@@ -107,6 +107,7 @@ async fn ActualCommandEffectSurvivesProcessExitWithPreparedIntent() {
                     Workflow: None,
                     Input: "write".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 },
             )

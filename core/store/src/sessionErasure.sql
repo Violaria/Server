@@ -12,3 +12,5 @@ DELETE FROM GatewayRemoteOperations WHERE AttemptId IN (SELECT a.Id FROM Gateway
 DELETE FROM GatewayModelSelections WHERE json_extract(Body,'$.Intent.Owner.SessionId')=?1;
 DELETE FROM GatewayAccountingOwners WHERE CallId IN (SELECT Id FROM GatewayCalls WHERE json_extract(Body,'$.Spec.Intent.Owner.SessionId')=?1);
 UPDATE GatewayCalls SET AccountingPrincipal=NULL,Request=json_set(Request,'$.Intent.Owner',json('{"Kind":"Anonymous"}')), Body=json_set(Body,'$.Spec.Intent.Owner',json('{"Kind":"Anonymous"}')) WHERE json_extract(Body,'$.Spec.Intent.Owner.SessionId')=?1;
+INSERT INTO ScreenTime(Owner,SessionId,Kind,Hour,Milliseconds) SELECT Owner,'',Kind,Hour,Milliseconds FROM ScreenTime WHERE SessionId=?1 ON CONFLICT(Owner,SessionId,Kind,Hour) DO UPDATE SET Milliseconds=Milliseconds+excluded.Milliseconds;
+DELETE FROM ScreenTime WHERE SessionId=?1;

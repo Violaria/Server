@@ -12,6 +12,7 @@ mod BackgroundSummarization;
 mod ChunkedCompaction;
 mod Compaction;
 mod Deferent;
+mod Driving;
 mod Epicycle;
 pub mod Escapement;
 mod LastTurn;

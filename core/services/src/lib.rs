@@ -164,6 +164,7 @@ pub struct ServerCore {
     Runtime: Runtime,
     Executors: ArmillaryServerPorts::Orchestration::Executors,
     RecoveryWake: Arc<tokio::sync::Notify>,
+    Voices: Voice::Voices,
     Tasks: TaskTracker,
     Shutdown: CancellationToken,
     _StopOnDrop: tokio_util::sync::DropGuard,

@@ -95,6 +95,7 @@ async fn ActualFileEffectSurvivesProcessExitWithPreparedIntent() {
                     Workflow: None,
                     Input: "write".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 },
             )

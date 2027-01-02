@@ -522,6 +522,9 @@ impl ArmillaryServerPorts::RunJournal for StoreJournal {
         }
         self.PendingCandidateSample().await
     }
+    async fn RecordStep(&self, Call: &ToolCall) -> Result<()> {
+        self.CommitStep(Call).await
+    }
     async fn CommitCompaction(&self, Checkpoint: &ContextCompaction) -> Result<()> {
         self.CommitContext(Checkpoint, None).await
     }
@@ -544,6 +547,21 @@ impl ArmillaryServerPorts::RunJournal for StoreJournal {
             }
         }
         let mut State = State;
+        // The gateway refuses a Run that is being cancelled before the Run
+        // itself notices. That refusal is the cancellation, not a failure.
+        let Stopped = Fault::Cancelled();
+        let mut Error = Error;
+        if State == RunState::Failed
+            && Error.is_some_and(|Error| Error.Code == "Gateway.Owner")
+            && sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM RunCancelIntents WHERE RunId=?)")
+                .bind(&self.RunId)
+                .fetch_one(&mut **Transaction)
+                .await
+                .map_err(Database)?
+        {
+            State = RunState::Cancelled;
+            Error = Some(&Stopped);
+        }
         if matches!(
             State,
             RunState::Completed

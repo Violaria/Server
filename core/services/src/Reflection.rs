@@ -63,7 +63,7 @@ impl ServerCore {
 
     async fn Reflect(self: &Arc<Self>, Session: &str, Run: &str) -> Result<()> {
         let View = self.Store.Run(Run).await?;
-        if View.Compaction.is_some() || View.Workflow.is_some() {
+        if View.Compaction.is_some() || View.Workflow.is_some() || View.Driven == Some(true) {
             return Ok(());
         }
         let Ended = match View.State {
@@ -169,6 +169,7 @@ impl ServerCore {
                         Controls: None,
                         Skill: None,
                         AttemptOf: None,
+                        Driven: None,
                         Workflow: None,
                         Attachments: None,
                     },

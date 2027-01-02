@@ -20,7 +20,7 @@ pub(crate) async fn CurrentCaller(
     Tx: &mut Transaction<'_, Sqlite>,
     Record: &SqliteRow,
 ) -> Result<ArmillaryServerPorts::Principals::Caller> {
-    use ArmillaryServerPorts::Principals::{Caller, Intersect};
+    use ArmillaryServerPorts::Principals::Caller;
     let Actor: Option<ExecutionActor> = Record
         .get::<Option<&str>, _>("Authority")
         .map(Decode)
@@ -36,19 +36,31 @@ pub(crate) async fn CurrentCaller(
             ));
         }
     };
-    let Revoked = || {
-        Fault::New(
-            "Auth.ScopeMissing",
-            "The accepting credential no longer permits dispatch",
-        )
-    };
     let Admitted: PrincipalAccess = Decode(
         Record
             .get::<Option<&str>, _>("AdmittedAccess")
             .ok_or_else(Revoked)?,
     )?;
+    Narrowed(Tx, Operator.PrincipalId, Operator.KeyId, &Admitted).await
+}
+
+fn Revoked() -> Fault {
+    Fault::New(
+        "Auth.ScopeMissing",
+        "The accepting credential no longer permits dispatch",
+    )
+}
+
+/// What was admitted, as far as the principal and its key still permit it.
+async fn Narrowed(
+    Tx: &mut Transaction<'_, Sqlite>,
+    Principal: String,
+    KeyId: Option<String>,
+    Admitted: &PrincipalAccess,
+) -> Result<ArmillaryServerPorts::Principals::Caller> {
+    use ArmillaryServerPorts::Principals::{Caller, Intersect};
     let Current = sqlx::query("SELECT Access,Status FROM Principals WHERE Id=?")
-        .bind(&Operator.PrincipalId)
+        .bind(&Principal)
         .fetch_optional(&mut **Tx)
         .await
         .map_err(Database)?
@@ -59,15 +71,15 @@ pub(crate) async fn CurrentCaller(
             "The accepting principal is disabled",
         ));
     }
-    let mut Access = Intersect(&Admitted, &Decode(Current.get("Access"))?);
-    if let Some(Key) = &Operator.KeyId {
+    let mut Access = Intersect(Admitted, &Decode(Current.get("Access"))?);
+    if let Some(Key) = &KeyId {
         let Grant: String = sqlx::query_scalar("SELECT Access FROM PrincipalKeys WHERE KeyId=? AND PrincipalId=? AND RevokedAt IS NULL AND (ExpiresAt IS NULL OR julianday(ExpiresAt)>julianday('now'))")
-            .bind(Key).bind(&Operator.PrincipalId).fetch_optional(&mut **Tx).await.map_err(Database)?.ok_or_else(Revoked)?;
+            .bind(Key).bind(&Principal).fetch_optional(&mut **Tx).await.map_err(Database)?.ok_or_else(Revoked)?;
         Access = Intersect(&Access, &Decode(&Grant)?);
     }
     Ok(Caller::Principal {
-        Id: Operator.PrincipalId,
-        KeyId: Operator.KeyId,
+        Id: Principal,
+        KeyId,
         Access: Box::new(Access),
     })
 }
@@ -120,6 +132,19 @@ pub(crate) async fn AgentCaller(
 }
 
 impl Store {
+    /// The caller of an open connection, with what its credential permits now.
+    pub async fn CallerNow(
+        &self,
+        Caller: &ArmillaryServerPorts::Principals::Caller,
+    ) -> Result<ArmillaryServerPorts::Principals::Caller> {
+        use ArmillaryServerPorts::Principals::Caller as Known;
+        let Known::Principal { Id, KeyId, Access } = Caller else {
+            return Ok(Caller.clone());
+        };
+        let mut Tx = self.Pool.begin().await.map_err(Database)?;
+        Narrowed(&mut Tx, Id.clone(), KeyId.clone(), Access).await
+    }
+
     pub async fn RunDispatchCaller(
         &self,
         Run: &str,

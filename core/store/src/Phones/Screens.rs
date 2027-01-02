@@ -89,17 +89,18 @@ impl Store {
                 .collect();
         let mut Targets = vec![];
         let mut Pending = vec![];
-        for Row in sqlx::query("SELECT c.Configuration,d.DeviceId,d.NodeId FROM ScreenConfigurations c LEFT JOIN DeviceScreens d USING(PrincipalId,TargetId,BindingRevision) WHERE c.PrincipalId=? AND c.TargetId GLOB 'screen-*' ORDER BY c.rowid")
+        for Row in sqlx::query("SELECT c.Configuration,d.DeviceId,d.NodeId,d.Placement FROM ScreenConfigurations c LEFT JOIN DeviceScreens d USING(PrincipalId,TargetId,BindingRevision) WHERE c.PrincipalId=? AND c.TargetId GLOB 'screen-*' ORDER BY c.rowid")
             .bind(Owner).fetch_all(&mut *Snapshot).await.map_err(Database)?{
             let Configuration=Decode(Row.get("Configuration"))?;
             if let Some(DeviceId)=Row.get::<Option<String>,_>("DeviceId"){
-                Targets.push(ScreenAssignment{Configuration,DeviceId,NodeId:Row.get("NodeId")});
+                Targets.push(ScreenAssignment{Configuration,DeviceId,NodeId:Row.get("NodeId"),Placement:Placement(&Row)?});
             }else{Pending.push(Configuration)}
         }
         Ok(ScreenTargets {
             Devices,
             Targets,
             Pending,
+            Inputs: ScreenInputs::List(&mut Snapshot, Owner).await?,
         })
     }
     pub async fn ScreenAssignment(
@@ -107,7 +108,7 @@ impl Store {
         Owner: &str,
         Read: &ScreenRead,
     ) -> Result<ScreenAssignment> {
-        let Row=sqlx::query("SELECT c.Configuration,d.DeviceId,d.NodeId FROM DeviceScreens d JOIN ScreenConfigurations c USING(PrincipalId,TargetId,BindingRevision)
+        let Row=sqlx::query("SELECT c.Configuration,d.DeviceId,d.NodeId,d.Placement FROM DeviceScreens d JOIN ScreenConfigurations c USING(PrincipalId,TargetId,BindingRevision)
              WHERE c.PrincipalId=? AND c.TargetId=? AND c.BindingRevision=? AND c.Revision=?
              AND (EXISTS(SELECT 1 FROM Devices WHERE Id=d.DeviceId AND PrincipalId=d.PrincipalId AND RevokedAt IS NULL)
                 OR EXISTS(SELECT 1 FROM ScreenDevices WHERE Id=d.DeviceId AND PrincipalId=d.PrincipalId))")
@@ -116,6 +117,7 @@ impl Store {
             DeviceId: Row.get("DeviceId"),
             NodeId: Row.get("NodeId"),
             Configuration: Decode(Row.get("Configuration"))?,
+            Placement: Placement(&Row)?,
         })
     }
     pub async fn RemoveScreen(&self, Owner: &str, Read: &ScreenRead) -> Result<()> {
@@ -143,14 +145,21 @@ impl Store {
         if !Target.Configuration.TargetId.starts_with("screen-") {
             return Err(Stale());
         }
+        // The same picture of the same computer stays where it was measured.
+        let Kept: Option<String> = sqlx::query_scalar("SELECT d.Placement FROM DeviceScreens d JOIN ScreenConfigurations c USING(PrincipalId,TargetId,BindingRevision)
+            WHERE c.PrincipalId=? AND c.TargetId=? AND c.BindingRevision=? AND d.DeviceId=? AND d.NodeId=? AND json_extract(c.Configuration,'$.Source')=json(?)")
+            .bind(Owner).bind(&Target.Configuration.TargetId).bind(Target.Configuration.BindingRevision as i64)
+            .bind(&Target.DeviceId).bind(&Target.NodeId).bind(Encode(&Target.Configuration.Source)?)
+            .fetch_optional(&mut *Transaction).await.map_err(Database)?.flatten();
+        Target.Placement = Kept.as_deref().map(Decode).transpose()?;
         Target.Configuration = SaveScreen(&mut Transaction, Owner, Target.Configuration).await?;
         let Choice = &Target.Configuration;
-        let Change=sqlx::query("INSERT OR IGNORE INTO DeviceScreens(PrincipalId,TargetId,BindingRevision,DeviceId,NodeId,Driver,Endpoint)
-            SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM Devices WHERE PrincipalId=? AND Id=? AND RevokedAt IS NULL AND json_extract(Capabilities,'$.ScreenRegistration')=?)
+        let Change=sqlx::query("INSERT OR IGNORE INTO DeviceScreens(PrincipalId,TargetId,BindingRevision,DeviceId,NodeId,Driver,Endpoint,Placement)
+            SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM Devices WHERE PrincipalId=? AND Id=? AND RevokedAt IS NULL AND json_extract(Capabilities,'$.ScreenRegistration')=?)
             AND (EXISTS(SELECT 1 FROM Devices WHERE PrincipalId=? AND Id=? AND RevokedAt IS NULL) OR EXISTS(SELECT 1 FROM ScreenDevices WHERE PrincipalId=? AND Id=?))
             AND (SELECT count(*) FROM ScreenConfigurations WHERE PrincipalId=? AND TargetId GLOB 'screen-*')<=1024
-            ON CONFLICT(PrincipalId,TargetId,BindingRevision) DO UPDATE SET DeviceId=excluded.DeviceId,NodeId=excluded.NodeId,Driver=excluded.Driver,Endpoint=excluded.Endpoint")
-            .bind(Owner).bind(&Choice.TargetId).bind(Choice.BindingRevision as i64).bind(&Target.DeviceId).bind(&Target.NodeId).bind(&Choice.Source.Driver).bind(&Choice.Source.Endpoint)
+            ON CONFLICT(PrincipalId,TargetId,BindingRevision) DO UPDATE SET DeviceId=excluded.DeviceId,NodeId=excluded.NodeId,Driver=excluded.Driver,Endpoint=excluded.Endpoint,Placement=excluded.Placement")
+            .bind(Owner).bind(&Choice.TargetId).bind(Choice.BindingRevision as i64).bind(&Target.DeviceId).bind(&Target.NodeId).bind(&Choice.Source.Driver).bind(&Choice.Source.Endpoint).bind(Kept)
             .bind(Owner).bind(&Target.NodeId).bind(Registration).bind(Owner).bind(&Target.DeviceId).bind(Owner).bind(&Target.DeviceId).bind(Owner)
             .execute(&mut *Transaction).await.map_err(|Error|if Error.as_database_error().is_some_and(|Cause|Cause.is_unique_violation()){Busy()}else{Database(Error)})?;
         if Change.rows_affected() != 1 {
@@ -159,6 +168,12 @@ impl Store {
         Transaction.commit().await.map_err(Database)?;
         Ok(Target)
     }
+}
+fn Placement(Row: &SqliteRow) -> Result<Option<ArmillaryProtocol::ScreenPlacement>> {
+    Row.get::<Option<String>, _>("Placement")
+        .as_deref()
+        .map(Decode)
+        .transpose()
 }
 async fn SaveScreen(
     Connection: &mut sqlx::SqliteConnection,

@@ -79,6 +79,64 @@ pub(crate) async fn RemoveScreen(
     Service.Store.RemoveScreen(Caller.Owner(), &Request).await?;
     Ok(PrivatePhone(Request))
 }
+pub(crate) async fn AssignScreenInput(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let Target = Parse(Body, "ScreenInput")?;
+    Ok(PrivatePhone(
+        Service.Workspace.AssignScreenInput(&Caller, Target).await?,
+    ))
+}
+pub(crate) async fn RemoveScreenInput(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let Request = Parse(Body, "ScreenInputRef")?;
+    Service
+        .Workspace
+        .RemoveScreenInput(&Caller, &Request)
+        .await?;
+    Ok(PrivatePhone(Request))
+}
+pub(crate) async fn ReadScreenInput(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let Request = Parse(Body, "ScreenInputRef")?;
+    Ok(PrivatePhone(
+        Service.Workspace.ReadScreenInput(&Caller, &Request).await?,
+    ))
+}
+pub(crate) async fn ControlScreenInput(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let Request = Parse(Body, "ScreenInputControl")?;
+    Ok(PrivatePhone(
+        Service
+            .Workspace
+            .ControlScreenInput(&Caller, Request)
+            .await?,
+    ))
+}
+pub(crate) async fn CalibrateScreens(
+    Extension(Caller): Extension<Caller>,
+    State(Service): State<Arc<Service>>,
+    Body: Body,
+) -> std::result::Result<Response, ApiError> {
+    let Request = Parse(Body, "ScreenInputRef")?;
+    Ok(PrivatePhone(
+        Service
+            .Workspace
+            .CalibrateScreens(&Caller, &Request)
+            .await?,
+    ))
+}
 pub(crate) async fn ReadScreenFrame(
     Extension(Caller): Extension<Caller>,
     State(Service): State<Arc<Service>>,

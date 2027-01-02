@@ -13,6 +13,16 @@ impl SessionService {
             .values()
             .any(|(Owner, _)| Owner == Session)
     }
+    /// The Runs of a Session that are at work in this process.
+    pub(crate) async fn Working(&self, Session: &str) -> Vec<String> {
+        self.Controls
+            .lock()
+            .await
+            .iter()
+            .filter(|(_, (Owner, _))| Owner == Session)
+            .map(|(Run, _)| Run.clone())
+            .collect()
+    }
     pub(crate) async fn BeginRun(&self, Session: &str, Run: &str, Control: Arc<Control>) {
         self.Controls
             .lock()
@@ -21,6 +31,10 @@ impl SessionService {
     }
     pub(crate) async fn EndRun(&self, Run: &str) {
         self.Controls.lock().await.remove(Run);
+    }
+    pub(crate) async fn Control(&self, Run: &str) -> Option<Arc<Control>> {
+        let Runs = self.Controls.lock().await;
+        Runs.get(Run).map(|(_, Control)| Control.clone())
     }
     pub(crate) async fn CancelRun(&self, Run: &str) {
         if let Some((_, Control)) = self.Controls.lock().await.get(Run) {

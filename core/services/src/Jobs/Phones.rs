@@ -6,10 +6,11 @@ mod Readouts;
 mod Steps;
 mod Targets;
 use crate::MobileChannel::{Outcome, Send};
-use ArmillaryServerPorts::{StableJson, ToolAttributePolicy};
+use ArmillaryServerPorts::{ScreenImage::Deletes, StableJson, ToolAttributePolicy};
 pub(crate) use Notices::Changes;
 pub(super) use Notices::Interest;
 pub use Readouts::PhoneReadoutGrant;
+pub(super) use Steps::Expand;
 
 pub(super) fn Known(Name: &str) -> bool {
     PhoneTools.iter().any(|(N, _, _)| *N == Name)
@@ -29,6 +30,11 @@ const PhoneTools: &[(&str, Option<PhoneAction>, &str)] = &[
         "PhoneTap",
         Some(PhoneAction::Tap),
         "Tap the single-use Reference from a fresh observation. For a view delivered to you without a label you may provide a Gesture point normalized to 0-1000. Do not guess or retry.",
+    ),
+    (
+        "PhoneDelete",
+        Some(PhoneAction::Tap),
+        "Like PhoneTap, for the tap that permanently deletes something, such as the button that confirms it. Use it instead of PhoneTap and ScreenStep there. Item names the one thing that is deleted, and the operator reviews each call. To delete several things, delete them one at a time. Never use select all.",
     ),
     (
         "PhoneSwipe",
@@ -149,7 +155,7 @@ pub(super) fn Specs(Descriptions: &BTreeMap<String, String>) -> Vec<ToolSpec> {
                 } else {
                     SideEffect::Reconcile
                 },
-                Attributes: if Action(Name).as_ref().is_some_and(Message) {
+                Attributes: if Deletes(Name) || Action(Name).as_ref().is_some_and(Message) {
                     ToolAttributePolicy::AlwaysApproved("Phone", "Phone.Denied", ToolScope::Main)
                 } else {
                     ToolAttributePolicy::Declared(
@@ -222,6 +228,13 @@ impl Manager {
             Channel,
             Runs: Mutex::new(BTreeMap::new()),
         }
+    }
+    pub(super) async fn Users(&self, Phone: &str) -> Vec<(String, String)> {
+        let Runs = self.Runs.lock().await;
+        Runs.iter()
+            .filter(|(_, Slots)| Slots.contains_key(Phone))
+            .map(|(Run, _)| Run.clone())
+            .collect()
     }
     async fn Send(
         &self,
@@ -591,6 +604,10 @@ impl JobManager {
             Payload["Generation"] = json!(Control.Generation);
             Payload["ConnectionId"] = json!(Control.ConnectionId);
             Payload["Action"] = json!(Request.Action);
+            // What is deleted is for the person who approves.
+            if let Some(Fields) = Payload.as_object_mut().filter(|_| Deletes(&Call.Name)) {
+                Fields.remove("Item");
+            }
             ValidateDocument("PhoneOperation", &Payload).map_err(|_| Invalid())?;
             Request.Operation = Some(serde_json::from_value(Payload).map_err(|_| Invalid())?);
         }
@@ -801,10 +818,12 @@ impl JobManager {
                     let Keep = Steps::Retain(&Request, Fallback.is_some())?;
                     let Bytes = match Reduced {
                         Some(Bytes) => Bytes,
-                        None => ArmillaryDrivers::Capabilities::ReduceScreenImage(&Frame)?,
+                        None => ArmillaryDrivers::Capabilities::ReduceScreenImage(&Frame, 960)?,
                     };
                     if Keep {
-                        let Ref = Capabilities.ScreenMedia(Context, &Bytes).await?;
+                        let Ref = Capabilities
+                            .ScreenMedia(Context, "PhoneObserve", &Bytes, "image/jpeg")
+                            .await?;
                         if let Some(Label) = Fallback {
                             Point = Box::pin(
                                 Capabilities.LocateScreen(Context, Call, Events, &Ref.Id, Label),
@@ -927,7 +946,9 @@ impl JobManager {
                 std::time::Instant::now(),
             )?;
         Ok((
-            Models && Binding.Capabilities.iter().any(|C| C == "ImageInput"),
+            Models
+                && (Context.Control.Steps.Driven()
+                    || Binding.Capabilities.iter().any(|C| C == "ImageInput")),
             Shared,
         ))
     }
@@ -958,6 +979,8 @@ impl JobManager {
     }
     pub(crate) async fn EndPhones(&self, Session: &str, Run: &str) {
         self.PhoneChanges.End(Session, Run);
+        self.Screens.End(Session, Run).await;
+        self.Clock.End(Session, Run).await;
         let Manager = &self.Phones;
         let Some(Slots) = Manager
             .Runs
@@ -1034,7 +1057,7 @@ mod Tests {
     fn ReadReceiptsAndMessagesAlwaysRequireApproval() {
         assert!(VerifiedWrite(&json!({"Applied":true,"Verified":true})));
         assert!(!VerifiedWrite(&json!({"Applied":true,"Verified":false})));
-        for Name in ["PhoneOpenChat", "PhoneSendMessage"] {
+        for Name in ["PhoneOpenChat", "PhoneSendMessage", "PhoneDelete"] {
             let List = Specs(&BTreeMap::from([(Name.to_owned(), "Test".to_owned())]));
             assert_eq!(List[0].Attributes.Approval.Kind, ToolApprovalKind::Always);
             assert_eq!(List[0].SideEffect, SideEffect::Reconcile);

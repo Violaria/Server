@@ -242,6 +242,7 @@ impl Fixture {
                     Input: json!({"Workflow":"flow","Input":{"Text":"hello 星","go":false}})
                         .to_string(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 },
             )

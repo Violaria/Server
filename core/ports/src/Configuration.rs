@@ -22,6 +22,7 @@ pub const Implementations: &[(&str, &str, &str, &[&str])] = &[
     ("Gemini", "Audio.Transcribe", "Gemini-Transcribe", &[]),
     ("Gemini", "Video.Generate", "Gemini-Video", &[]),
     ("Gemini", "Audio.Generate", "Gemini-Music", &[]),
+    ("Gemini", "Audio.Describe", "Gemini-Listen", &[]),
     ("Gemini", "Audio.Realtime", "Gemini-Live", &[]),
     ("OpenAI", "Image.Generate", "OpenAI-Images", &[]),
     ("OpenAI", "Audio.Synthesize", "OpenAI-Speech", &[]),

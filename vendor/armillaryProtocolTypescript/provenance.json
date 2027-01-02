@@ -1,16 +1,16 @@
 {
   "repository": "Armillary Protocol",
-  "revision": "bae3fd08539e5a91a938421636c7c549c8c63617",
+  "revision": "2a82f23171422fa50d3919eb3f7a39569130bfa6",
   "protocolVersion": "3.0",
-  "schemaSha256": "6e2f0e860e1a8ef6dbc75a244fb35415f5bcce1e71d56328004f5d174ad4ff80",
+  "schemaSha256": "c934076404abb3641b8863153ebf62866da9053f3ebaf352b73c26f49a1868cf",
   "files": {
     "LICENSE.md": "be6c10c37ad96cb6dd15bfdc6cb9023ddfbbbf789d2d66f70bdb2e91883a2405",
     "attentionNotifications.json": "45869231ec7c87cc8572ec9aaaec91e2cccb93def0949cbd466bb2ca0c02c52a",
     "commands.d.ts": "9c5d31afded25a4bf99609abf50b8d261072db962a890ca16c7e69ec84c6a199",
     "commands.js": "466ed94117829e06a803e0909de916bafe7f1547aef3f77f3f7a6c8ea403b26b",
-    "index.js": "d119cec512565b767b04816bcf1ca61e5d5250d9ab21ab232a602d1b30185d00",
-    "index.ts": "76cc1f50520b8b96f8f900d2e464053ba39ea2ddf1c2a31ba83ec1f22d03ce33",
+    "index.js": "7041b64da4c0cd6f6157f92127ee2cabd1b59a6ee5cc6dfc71d15118c4d4e1d7",
+    "index.ts": "e51e5031682253c76a732e6003f178c4dff2ce12484150aa1aa7184d1f2f35a4",
     "package.json": "5df9f5294b357fed9c531e581e90d6ee86e585c3b6b4be1406fdb1dec2c26080",
-    "protocol.json": "6e2f0e860e1a8ef6dbc75a244fb35415f5bcce1e71d56328004f5d174ad4ff80"
+    "protocol.json": "c934076404abb3641b8863153ebf62866da9053f3ebaf352b73c26f49a1868cf"
   }
 }

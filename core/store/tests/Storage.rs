@@ -96,6 +96,7 @@ async fn CompletedResultSurvivesBeforeOrderedMessagesAndSiblingCompletion() {
                 Workflow: None,
                 Input: "batch".into(),
                 AttemptOf: None,
+                Driven: None,
                 Attachments: None,
             },
         )
@@ -274,6 +275,7 @@ async fn AcceptanceEventsCursorAndRecoveryAreDurable() {
         Workflow: None,
         Input: "hello".into(),
         AttemptOf: None,
+        Driven: None,
         Attachments: None,
     };
     let (Run, true) = Store.AcceptRun("s", "Key", &Request).await.unwrap() else {
@@ -297,6 +299,7 @@ async fn AcceptanceEventsCursorAndRecoveryAreDurable() {
                     Workflow: None,
                     Input: "different".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 }
             )
@@ -367,6 +370,7 @@ async fn UnknownEffectIsNotRepeatedAndSuccessfulResultIsReusable() {
                 Workflow: None,
                 Input: "write".into(),
                 AttemptOf: None,
+                Driven: None,
                 Attachments: None,
             },
         )
@@ -570,6 +574,7 @@ async fn ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
                     Workflow: None,
                     Input: "write".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 },
             )
@@ -622,6 +627,7 @@ async fn ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
                 Workflow: None,
                 Input: "write".into(),
                 AttemptOf: None,
+                Driven: None,
                 Attachments: None,
             },
         )
@@ -682,6 +688,7 @@ async fn ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
                     Workflow: None,
                     Input: "Continue".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 }
             )
@@ -702,6 +709,7 @@ async fn ProcessCrashPreservesAcceptanceEventsAndRequiresEffectReconciliation() 
                     Workflow: None,
                     Input: "Continue".into(),
                     AttemptOf: Some(Run.Id.clone()),
+                    Driven: None,
                     Attachments: None,
                 }
             )
@@ -821,6 +829,7 @@ async fn RuntimeSavesFastResultWhileSiblingIsPendingAndRecoveryKeepsOrder() {
                 Workflow: None,
                 Input: "batch".into(),
                 AttemptOf: None,
+                Driven: None,
                 Attachments: None,
             },
         )
@@ -918,6 +927,7 @@ async fn ContextObservationSurvivesReopenAndIsSessionScoped() {
                 Workflow: None,
                 Input: "中文".into(),
                 AttemptOf: None,
+                Driven: None,
                 Attachments: None,
             },
         )
@@ -987,6 +997,7 @@ fn Input(Text: &str) -> RunRequest {
         Workflow: None,
         Input: Text.into(),
         AttemptOf: None,
+        Driven: None,
         Attachments: None,
     }
 }

@@ -5,6 +5,8 @@
 mod DeviceFixture;
 #[path = "../../../fixtures/ModelRoutes.rs"]
 mod ModelRoutes;
+#[path = "DeviceControl/Screens.rs"]
+mod Screens;
 #[path = "DeviceControl/Selection.rs"]
 mod Selection;
 use ArmillaryProtocol::*;
@@ -818,6 +820,7 @@ async fn TwoFolderWrites(Fixture: &Fixture, Device: &str) -> (String, RunView, T
                 Workflow: None,
                 Input: "write".into(),
                 AttemptOf: None,
+                Driven: None,
                 Attachments: None,
             },
         )

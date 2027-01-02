@@ -116,6 +116,7 @@ pub(super) fn Compose(
         Runtime,
         Executors,
         RecoveryWake: Arc::default(),
+        Voices: Default::default(),
         Tasks: Resources.Tasks,
         _StopOnDrop: Shutdown.clone().drop_guard(),
         Shutdown: Resources.Shutdown,

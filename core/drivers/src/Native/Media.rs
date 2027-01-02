@@ -147,7 +147,7 @@ impl Media {
         let Some(Url) = self.DataUrl(Image) else {
             return;
         };
-        let Source = json!({"Untrusted":true,"Tool":"PhoneObserve","ObservationId":Observation});
+        let Source = json!({"Untrusted":true,"Kind":"ScreenPicture","ObservationId":Observation});
         Messages.push(json!({"role":"user","content":[
             {"type":"text","text":Source.to_string()},
             {"type":"image_url","image_url":{"url":Url}}
@@ -161,7 +161,7 @@ impl Media {
             .iter()
             .filter(|(Id, Observation, _)| {
                 Result.CallId == *Id
-                    && Result.Name == "PhoneObserve"
+                    && ArmillaryServerPorts::ScreenImage::Shows(&Result.Name)
                     && Result.Content["ObservationId"] == *Observation
             })
             .map(|(_, _, Reference)| Reference);
@@ -300,7 +300,7 @@ mod Tests {
         let Source: Value = serde_json::from_str(Parts[0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(
             Source,
-            json!({"Untrusted":true,"Tool":"PhoneObserve","ObservationId":"fresh"})
+            json!({"Untrusted":true,"Kind":"ScreenPicture","ObservationId":"fresh"})
         );
         assert_eq!(Parts[1]["image_url"]["url"], "data:image/jpeg;base64,b25l");
         assert_eq!(PayloadMeasure(Last).1, 2000);

@@ -413,6 +413,7 @@ async fn Admissible(
             if Prior.Workflow != Request.Workflow
                 || Prior.Skill != Request.Skill
                 || Prior.Compaction != Request.Compaction
+                || Prior.Driven != Request.Driven
             {
                 return Err(Fault::New(
                     "Workflow.AttemptSelector",
@@ -593,7 +594,7 @@ impl Store {
             &mut Transaction,
             Key,
             Decision,
-            Approval.Preview.as_ref(),
+            (&Approval.Call, Approval.Preview.as_ref()),
             PreviewDigest,
         )
         .await?;
@@ -987,6 +988,7 @@ pub(crate) fn RunRow(Row: &SqliteRow) -> Result<RunView> {
             .transpose()?,
         Controls: Request.Controls,
         Compaction: Request.Compaction,
+        Driven: Request.Driven,
         Skill: Request.Skill,
         Workflow: Request.Workflow,
         Id: Row.get("Id"),

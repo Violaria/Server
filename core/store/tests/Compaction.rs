@@ -181,6 +181,7 @@ async fn Compact(
         TimeZone: None,
         Controls: None,
         AttemptOf: Attempt,
+        Driven: None,
         ..Request
     };
     let (Run, _) = Store.AcceptRun("s", Key, &Request).await.unwrap();

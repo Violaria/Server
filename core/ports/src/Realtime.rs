@@ -10,6 +10,8 @@ use tokio::sync::mpsc;
 /// the payload in Debug output, a session transcript, or the gateway request.
 pub struct Viewport {
     pub Jpeg: String,
+    /// The model asked for it, to read what is small.
+    pub Close: bool,
     pub Until: std::time::Instant,
 }
 impl std::fmt::Debug for Viewport {
@@ -29,6 +31,15 @@ pub enum Inbound {
         Turn: u64,
         Milliseconds: u64,
     },
+    /// The answer to a call. A quiet one asks for no spoken reply.
+    Returned {
+        Id: String,
+        Name: String,
+        Output: serde_json::Value,
+        Quiet: bool,
+    },
+    /// Something the speech model should say when the conversation pauses.
+    Told(String),
 }
 
 /// What the provider session sends to the connection.
@@ -63,6 +74,12 @@ pub enum Outbound {
         User: String,
         Assistant: String,
         Interrupted: bool,
+    },
+    /// The speech model calls one of the functions its session declared.
+    Called {
+        Id: String,
+        Name: String,
+        Arguments: serde_json::Value,
     },
 }
 

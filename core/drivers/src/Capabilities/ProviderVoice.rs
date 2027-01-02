@@ -7,13 +7,16 @@ use ArmillaryProtocol::{
     GatewayUsage, LimitVoiceInputSampleRate, LimitVoiceTurnTextBytes, RealtimeInput,
 };
 use ArmillaryServerPorts::Gateway::Ledger::{CostBound, QuotaBound};
-use ArmillaryServerPorts::Realtime::{Inbound, Link, Outbound, SharedLinks};
+use ArmillaryServerPorts::Realtime::{Inbound, Link, Outbound, SharedLinks, Viewport};
 use ArmillaryServerPorts::SessionContext;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
+
+mod Calls;
+use Calls::{Call, Declared, Requested};
 
 const Capability: &str = "Audio.Realtime";
 const Connect: Duration = Duration::from_secs(30);
@@ -98,15 +101,35 @@ impl Provider {
             Provider::Gemini => (16_000, 24_000),
         }
     }
-    fn Image(self, Jpeg: &str) -> Value {
+    fn Image(self, Picture: &Viewport, Time: &str) -> Result<Value> {
+        let Jpeg = &Picture.Jpeg;
         match self {
+            // This provider reads every picture at about 900 by 500 pixels, so
+            // the text of a whole screen needs enlarged parts.
             Self::OpenAi => {
-                json!({"type":"conversation.item.create","item":{"type":"message","role":"user",
-                "content":[{"type":"input_image","image_url":format!("data:image/jpeg;base64,{Jpeg}")}]}})
+                let Parts = if Picture.Close {
+                    super::ScreenImage::Corners(Jpeg)?
+                } else {
+                    vec![]
+                };
+                let Enlarged = if Picture.Close {
+                    ". After the whole screen come its enlarged top left, top right, bottom left and bottom right"
+                } else {
+                    ""
+                };
+                let mut Content = vec![
+                    json!({"type":"input_text","text":format!("The screen on {Time}{Enlarged}.")}),
+                ];
+                Content.extend(std::iter::once(Jpeg).chain(&Parts).map(|Jpeg| {
+                    json!({"type":"input_image","image_url":format!("data:image/jpeg;base64,{Jpeg}")})
+                }));
+                Ok(json!({"type":"conversation.item.create",
+                    "item":{"type":"message","role":"user","content":Content}}))
             }
-            Self::Gemini => {
-                json!({"realtimeInput":{"video":{"mimeType":"image/jpeg","data":Jpeg}}})
-            }
+            // A frame read at a low resolution loses the text on a screen.
+            Self::Gemini => Ok(json!({"realtimeInput":{
+                "mediaResolution":{"level":"MEDIA_RESOLUTION_HIGH"},
+                "video":{"mimeType":"image/jpeg","data":Jpeg}}})),
         }
     }
     fn ImageInterval(self) -> Duration {
@@ -185,6 +208,10 @@ pub fn Setup(Provider: Provider, Model: &str, Input: &RealtimeInput) -> Value {
             if let Some(Instructions) = &Input.Instructions {
                 Session["instructions"] = json!(Instructions);
             }
+            if let Some(Tools) = &Input.Tools {
+                Session["tools"] = Declared(Provider, Tools);
+                Session["tool_choice"] = json!("auto");
+            }
             json!({"type":"session.update","session":Session})
         }
         Provider::Gemini => {
@@ -200,10 +227,15 @@ pub fn Setup(Provider: Provider, Model: &str, Input: &RealtimeInput) -> Value {
                     "speechConfig":{"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":Voice}}}
                 },
                 "inputAudioTranscription":{},
-                "outputAudioTranscription":{}
+                "outputAudioTranscription":{},
+                // Without it a session that was sent pictures ends after two minutes.
+                "contextWindowCompression":{"slidingWindow":{}}
             });
             if let Some(Instructions) = &Input.Instructions {
                 Setup["systemInstruction"] = json!({"parts":[{"text":Instructions}]});
+            }
+            if let Some(Tools) = &Input.Tools {
+                Setup["tools"] = Declared(Provider, Tools);
             }
             json!({"setup":Setup})
         }
@@ -224,6 +256,10 @@ pub enum Event {
     ReplyText(String),
     ReplyAudio(Vec<u8>),
     Interrupted,
+    /// OpenAI began a reply.
+    Answering,
+    /// The model calls functions; its reply goes on once they are answered.
+    Called(Vec<Call>),
     /// The provider's usage so far in the reply.
     Usage(Value),
     /// The reply ended, with its usage when the message carries it.
@@ -261,7 +297,23 @@ pub fn Read(Provider: Provider, Text: &str) -> Result<Vec<Event>> {
                 Text(&Message["delta"]).map_or(Event::Ignored, Event::ReplyText)
             }
             Some("response.output_audio.delta") => Audio(&Message["delta"])?,
-            Some("response.done") => Event::Done(Message["response"]["usage"].clone()),
+            Some("response.created") => Event::Answering,
+            Some("response.done") => {
+                let Done = Event::Done(Message["response"]["usage"].clone());
+                let Calls = Requested(Provider, &Message);
+                return Ok(if Calls.is_empty() {
+                    vec![Done]
+                } else {
+                    vec![Event::Called(Calls), Done]
+                });
+            }
+            // The user spoke just before a requested reply; theirs comes instead.
+            Some("error")
+                if crate::OptionalText(&Message["error"]["code"])
+                    == "conversation_already_has_active_response" =>
+            {
+                Event::Ignored
+            }
             // Cancelling or truncating a reply that already ended is harmless.
             Some("error")
                 if crate::OptionalText(&Message["error"]["code"])
@@ -303,6 +355,10 @@ pub fn Read(Provider: Provider, Text: &str) -> Result<Vec<Event>> {
             }
             if let Some(Reply) = Text(&Content["outputTranscription"]["text"]) {
                 Events.push(Event::ReplyText(Reply));
+            }
+            let Calls = Requested(Provider, &Message);
+            if !Calls.is_empty() {
+                Events.push(Event::Called(Calls));
             }
             if let Some(Usage) = Message.get("usageMetadata") {
                 Events.push(Event::Usage(Usage.clone()));
@@ -438,7 +494,18 @@ struct Session<'a> {
     Ended: u64,
     InputBytes: u64,
     LastImage: Option<Instant>,
+    /// A picture Gemini asked for, and its time. It goes with the answer to that
+    /// call: a frame of the video stream counts only once the user speaks again.
+    Asked: Option<(Viewport, String)>,
     OutputBytes: u64,
+    /// Calls not answered yet, and whether an answer so far asks for speech.
+    Calls: usize,
+    Speak: bool,
+    /// Whether OpenAI is replying, and whether the user is heard speaking.
+    Responding: bool,
+    Hearing: bool,
+    /// What waits for a pause to be said.
+    Waiting: Vec<String>,
 }
 
 impl Session<'_> {
@@ -514,11 +581,17 @@ impl Session<'_> {
     async fn Handle(&mut self, Event: Event) -> Result<()> {
         match Event {
             Event::Ignored => {}
+            Event::Answering => self.Responding = true,
+            Event::Called(Calls) => self.Called(Calls).await,
             Event::SpeechStarted => {
+                self.Hearing = true;
                 self.Interrupt().await?;
                 self.Tell(Outbound::Speaking(true)).await;
             }
-            Event::SpeechStopped => self.Tell(Outbound::Speaking(false)).await,
+            Event::SpeechStopped => {
+                self.Hearing = false;
+                self.Tell(Outbound::Speaking(false)).await;
+            }
             Event::Heard(Text) => {
                 let Whole = self.Provider == Provider::OpenAi;
                 let Turn = self.Untranscribed();
@@ -573,11 +646,15 @@ impl Session<'_> {
                 };
                 Sum(&mut self.Usage, &Usage);
                 self.Pending = Value::Null;
+                self.Responding = false;
                 let Gemini = self.Provider == Provider::Gemini;
+                // A reply that called functions goes on after their answers.
+                let Paused = !Gemini && self.Calls > 0;
                 let Turn = self.Current();
-                Turn.Done = true;
+                Turn.Done = !Paused;
                 Turn.Transcribed |= Gemini;
                 self.Settle(false).await;
+                self.Flush().await?;
             }
             Event::Failed(Message) => {
                 return Err(
@@ -592,15 +669,24 @@ impl Session<'_> {
         match Inbound {
             Inbound::Image(Picture) => {
                 let Now = Instant::now();
+                // One the model asked for is never left out as too soon.
                 if Now >= Picture.Until
-                    || self
-                        .LastImage
-                        .is_some_and(|At| Now.duration_since(At) < self.Provider.ImageInterval())
+                    || !Picture.Close
+                        && self.LastImage.is_some_and(|At| {
+                            Now.duration_since(At) < self.Provider.ImageInterval()
+                        })
                 {
                     return Ok(());
                 }
+                let Time = chrono::Local::now()
+                    .format("%-d %B %Y, %H:%M:%S")
+                    .to_string();
+                if Picture.Close && self.Provider == Provider::Gemini {
+                    self.Asked = Some((Picture, Time));
+                    return Ok(());
+                }
                 self.LastImage = Some(Now);
-                self.Send(self.Provider.Image(&Picture.Jpeg)).await
+                self.Send(self.Provider.Image(&Picture, &Time)?).await
             }
             Inbound::Audio(Pcm) => {
                 self.InputBytes += Pcm.len() as u64;
@@ -614,6 +700,16 @@ impl Session<'_> {
                     }
                 };
                 self.Send(Message).await
+            }
+            Inbound::Returned {
+                Id,
+                Name,
+                Output,
+                Quiet,
+            } => self.Return(&Id, &Name, &Output, Quiet).await,
+            Inbound::Told(Text) => {
+                self.Waiting.push(Text);
+                self.Flush().await
             }
             Inbound::Played { Turn, Milliseconds } => {
                 if let Some(Open) = self.Turns.iter_mut().find(|Open| Open.Number == Turn) {
@@ -685,7 +781,13 @@ impl RealtimeVoice {
             Ended: 0,
             InputBytes: 0,
             LastImage: None,
+            Asked: None,
             OutputBytes: 0,
+            Calls: 0,
+            Speak: false,
+            Responding: false,
+            Hearing: false,
+            Waiting: vec![],
         };
         loop {
             tokio::select! {
@@ -763,6 +865,14 @@ impl CapabilityDriver for RealtimeVoice {
             ModelParametersSchema: None,
             RemoteCancellation: false,
         }
+    }
+    fn WatchInterval(&self) -> Option<Duration> {
+        Some(match self.Provider {
+            // Every picture stays in the conversation and counts again with
+            // each reply.
+            Provider::OpenAi => Duration::from_secs(5),
+            Provider::Gemini => self.Provider.ImageInterval(),
+        })
     }
     fn ImplementationDigest(&self) -> String {
         Digest(format!("{}:voice", self.Provider.Id()).as_bytes())
@@ -847,16 +957,49 @@ impl CapabilityDriver for RealtimeVoice {
 mod Tests {
     #[test]
     fn ImagesUseTheCurrentVoiceConnectionWithoutOpeningAResponse() {
-        let A = super::Provider::OpenAi.Image("sample");
+        let Picture = |Jpeg: &str, Close| super::Viewport {
+            Jpeg: Jpeg.into(),
+            Close,
+            Until: std::time::Instant::now(),
+        };
+        let First = super::Provider::OpenAi;
+        let A = First
+            .Image(&Picture("sample", false), "2 January 2027, 06:20:05")
+            .unwrap();
         assert_eq!(A["type"], "conversation.item.create");
-        assert_eq!(A["item"]["content"][0]["type"], "input_image");
+        let Content = &A["item"]["content"];
         assert_eq!(
-            A["item"]["content"][0]["image_url"],
-            "data:image/jpeg;base64,sample"
+            Content[0]["text"],
+            "The screen on 2 January 2027, 06:20:05."
         );
-        let B = super::Provider::Gemini.Image("sample");
+        assert_eq!(Content[1]["type"], "input_image");
+        assert_eq!(Content[1]["image_url"], "data:image/jpeg;base64,sample");
+        assert_eq!(Content.as_array().unwrap().len(), 2);
+        let mut Raw = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut Raw)
+            .encode_image(&image::RgbImage::new(64, 32))
+            .unwrap();
+        let Whole = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &Raw);
+        let Asked = First
+            .Image(&Picture(&Whole, true), "2 January 2027, 06:20:05")
+            .unwrap();
+        assert_eq!(Asked["item"]["content"].as_array().unwrap().len(), 6);
+        assert!(
+            First
+                .Image(&Picture("sample", true), "2 January 2027, 06:20:05")
+                .is_err()
+        );
+        let Second = super::Provider::Gemini;
+        let B = Second
+            .Image(&Picture("sample", true), "2 January 2027, 06:20:05")
+            .unwrap();
         assert_eq!(B["realtimeInput"]["video"]["data"], "sample");
         assert_eq!(B["realtimeInput"]["video"]["mimeType"], "image/jpeg");
+        // An object here, unlike the plain name that `generationConfig` takes.
+        assert_eq!(
+            B["realtimeInput"]["mediaResolution"]["level"],
+            "MEDIA_RESOLUTION_HIGH"
+        );
         assert!(super::Provider::Gemini.ImageInterval() >= std::time::Duration::from_secs(1));
     }
 
@@ -896,6 +1039,7 @@ mod Tests {
         assert_eq!(OpenAi["session"]["instructions"], "Be brief");
         let Gemini = Setup(Provider::Gemini, "gemini-4-live", &Input);
         assert_eq!(Gemini["setup"]["model"], "models/gemini-4-live");
+        assert!(Gemini["setup"]["contextWindowCompression"]["slidingWindow"].is_object());
         assert_eq!(
             Gemini["setup"]["systemInstruction"]["parts"][0]["text"],
             "Be brief"

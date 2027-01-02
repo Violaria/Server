@@ -336,6 +336,10 @@ async fn PairingSurvivesAnEmptySandboxRollbackAndUpgrade() {
     let F = Fixture::New().await;
     let Grant = F.Issue(None).await.unwrap();
     F.Exec(concat!(
+        include_str!("../schema/rollback/69-ScreenTime.sql"),
+        "\n",
+        include_str!("../schema/rollback/68-ScreenInputs.sql"),
+        "\n",
         include_str!("../schema/rollback/67-ApprovalReview.sql"),
         "\n",
         include_str!("../schema/rollback/66-DeviceScreens.sql"),
@@ -446,6 +450,10 @@ async fn OriginIsAtomicBoundToTheCurrentDeviceKeyAndRevokedWithIt() {
             .unwrap()
     );
     F.Exec(concat!(
+        include_str!("../schema/rollback/69-ScreenTime.sql"),
+        "\n",
+        include_str!("../schema/rollback/68-ScreenInputs.sql"),
+        "\n",
         include_str!("../schema/rollback/67-ApprovalReview.sql"),
         "\n",
         include_str!("../schema/rollback/66-DeviceScreens.sql"),

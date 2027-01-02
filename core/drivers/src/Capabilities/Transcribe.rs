@@ -83,7 +83,7 @@ fn Output(Text: &str, Language: &str, Source: &ArtifactRef, Usage: Value) -> Cap
         .unwrap_or(Undetermined);
     let Source = json!({"ArtifactId":Source.Id,"Sha256":Source.Sha256});
     CapabilityOutput {
-        Summary: json!({"Language":Language,"Preview":Text.chars().take(512).collect::<String>(),"Source":Source}),
+        Summary: json!({"Language":Language,"Preview":super::Preview(Text),"Source":Source}),
         Data: json!({"Text":Text,"Language":Language,"Source":Source}),
         Usage,
         Artifacts: vec![],

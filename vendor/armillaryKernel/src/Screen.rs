@@ -2,10 +2,10 @@
 //! observation, not a grant. The caller still owns permission and receipts.
 mod Catalog;
 mod Planning;
-pub use Planning::{Capabilities, Equipment, Method, Missing, Positioning};
+pub use Planning::{Capabilities, DesktopPart, Equipment, Method, Missing, Positioning};
 mod Policy;
 use ArmillaryProtocol::{ScreenAction, ScreenPoint, ScreenStep, ValidateDocument};
-pub use Catalog::{ValidateCatalog, ValidateConfiguration};
+pub use Catalog::{ValidateCatalog, ValidateComponent, ValidateConfiguration};
 pub use Policy::{Control, Policy as LoopPolicy};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

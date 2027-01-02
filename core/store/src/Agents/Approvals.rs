@@ -71,7 +71,7 @@ impl Store {
             &mut Transaction,
             Id,
             Decision,
-            Value.Preview.as_ref(),
+            (&Value.Call, Value.Preview.as_ref()),
             PreviewDigest,
         )
         .await?;

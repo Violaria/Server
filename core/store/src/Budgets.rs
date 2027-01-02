@@ -467,6 +467,53 @@ impl StoreJournal {
             ReservedOutputTokens: Tokens,
         })
     }
+    /// A step an external client decided: one turn of the budget and the
+    /// assistant message its call belongs to. No model produced it.
+    pub(crate) async fn CommitStep(&self, Call: &ToolCall) -> Result<()> {
+        let mut Transaction = self
+            .Store
+            .Write
+            .Begin(&self.Store.Pool)
+            .await
+            .map_err(Database)?;
+        self.SamplingGuard(&mut Transaction, true).await?;
+        let Account = RunAccount(&mut Transaction, &self.SessionId, &self.RunId).await?;
+        let Owner = format!("run:{}", self.RunId);
+        let Reservation = SamplingReservation {
+            Id: Id(),
+            Tokens: 1,
+        };
+        Reserve(
+            &mut Transaction,
+            &Account,
+            &Owner,
+            &Reservation.Id,
+            SamplingKind::Main,
+            Reservation.Tokens,
+        )
+        .await?;
+        let mut Message = TextMessage("Assistant", "");
+        Message.Id = format!("step:{}:{}", self.RunId, Reservation.Id);
+        for Block in &mut Message.Blocks {
+            Block.Kind = "ToolCall".into();
+            Block.Text = None;
+            Block.ToolCall = Some(Call.clone());
+        }
+        let Output = ModelOutput {
+            Message,
+            OutputTokens: 0,
+        };
+        Confirm(&mut Transaction, &Account, &Owner, &Reservation, &Output).await?;
+        MessageTransaction(
+            &mut Transaction,
+            &self.SessionId,
+            &self.RunId,
+            &Output.Message,
+        )
+        .await?;
+        Transaction.Commit().await.map_err(Database)?;
+        Ok(())
+    }
     pub(crate) async fn CommitSample(
         &self,
         Reservation: &SamplingReservation,

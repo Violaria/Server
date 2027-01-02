@@ -130,6 +130,7 @@ async fn Context(Store: &Store) -> SessionContext {
                 Workflow: None,
                 Input: "start".into(),
                 AttemptOf: None,
+                Driven: None,
                 Attachments: None,
             },
         )
@@ -505,6 +506,7 @@ async fn BoundedOutputRecoveryReconciliationAndNoReplay() {
                     Workflow: None,
                     Input: "Next".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 }
             )
@@ -547,6 +549,7 @@ async fn BoundedOutputRecoveryReconciliationAndNoReplay() {
                 Workflow: None,
                 Input: "Next".into(),
                 AttemptOf: None,
+                Driven: None,
                 Attachments: None,
             },
         )

@@ -4,20 +4,21 @@ use super::*;
 use ArmillaryServerPorts::Screen::{self, Control, LoopPolicy};
 use std::time::Instant;
 
-pub(super) fn Schema(Definitions: &Value) -> Value {
-    fn Expand(Shape: &mut Value, Definitions: &Value) {
-        if let Some(Name) = Shape["$ref"]
-            .as_str()
-            .and_then(|R| R.strip_prefix("#/$defs/"))
-        {
-            *Shape = Definitions[Name].clone();
-        }
-        match Shape {
-            Value::Object(Map) => Map.values_mut().for_each(|V| Expand(V, Definitions)),
-            Value::Array(List) => List.iter_mut().for_each(|V| Expand(V, Definitions)),
-            _ => (),
-        }
+/// Writes out every nested type: a tool's schema stands on its own.
+pub(in crate::Jobs) fn Expand(Shape: &mut Value, Definitions: &Value) {
+    if let Some(Name) = Shape["$ref"]
+        .as_str()
+        .and_then(|R| R.strip_prefix("#/$defs/"))
+    {
+        *Shape = Definitions[Name].clone();
     }
+    match Shape {
+        Value::Object(Map) => Map.values_mut().for_each(|V| Expand(V, Definitions)),
+        Value::Array(List) => List.iter_mut().for_each(|V| Expand(V, Definitions)),
+        _ => (),
+    }
+}
+pub(super) fn Schema(Definitions: &Value) -> Value {
     let Props = &Definitions["PhoneTapInput"]["properties"];
     let mut Input = json!({"type":"object","additionalProperties":false,
         "required":["PhoneId","Package","ObservationId","Number","Action"],

@@ -177,6 +177,7 @@ impl Fixture {
                     CompactionWindow: None,
                     Input: Text.into(),
                     AttemptOf: None,
+                    Driven: None,
                     Workflow: None,
                     Compaction: None,
                     Skill: None,

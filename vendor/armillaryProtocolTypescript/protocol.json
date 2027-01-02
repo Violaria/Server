@@ -2032,6 +2032,10 @@
           "minLength": 1,
           "maxLength": 64,
           "description": "The IANA time zone of the client that sends this input, from its system setting."
+        },
+        "Driven": {
+          "type": "boolean",
+          "description": "An external client decides the steps: the Run calls the tools it is given and no model. Its Recipe's tools, grants and approvals apply."
         }
       },
       "required": [
@@ -2107,9 +2111,60 @@
               "Compaction"
             ]
           }
+        },
+        {
+          "not": {
+            "required": [
+              "Driven",
+              "Skill"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "Driven",
+              "Workflow"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "Driven",
+              "Compaction"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "Driven",
+              "Controls"
+            ]
+          }
         }
       ],
       "additionalProperties": false
+    },
+    "RunStepView": {
+      "type": "object",
+      "properties": {
+        "Result": {
+          "$ref": "#/$defs/ToolResult",
+          "description": "Absent while the step is still running or awaits approval; send the same call again to keep waiting."
+        },
+        "Jpeg": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 699052,
+          "pattern": "^/9j/",
+          "description": "The picture the step returned."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "description": "How far a step of a driven Run has come."
     },
     "RunView": {
       "type": "object",
@@ -2180,6 +2235,10 @@
         },
         "Actor": {
           "$ref": "#/$defs/ExecutionActor"
+        },
+        "Driven": {
+          "type": "boolean",
+          "description": "An external client decides the steps of this Run."
         }
       },
       "required": [
@@ -24071,9 +24130,11 @@
       "enum": [
         "Commands",
         "Transfer",
-        "Shell"
+        "Shell",
+        "Watch",
+        "Operate"
       ],
-      "description": "What a Recipe's Sessions may do with a device beyond seeing it."
+      "description": "What a Recipe's Sessions may do with a device beyond seeing it. Watch and Operate concern the screens of a computer and hold only where the grant names that computer; Operate needs Watch."
     },
     "RecipeDeviceGrant": {
       "type": "object",
@@ -24090,7 +24151,7 @@
             "$ref": "#/$defs/DeviceAbility"
           },
           "uniqueItems": true,
-          "maxItems": 3
+          "maxItems": 5
         },
         "Phones": {
           "type": "array",
@@ -28758,6 +28819,71 @@
         }
       ]
     },
+    "PhoneDeleteInput": {
+      "type": "object",
+      "properties": {
+        "PhoneId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "Package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Reference": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Gesture": {
+          "$ref": "#/$defs/PhoneGesture",
+          "description": "Use only with a fresh visual observation. Coordinates are relative to the viewport, 0 to 1000. Never enter secrets."
+        },
+        "Item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
+          "description": "The one thing this action deletes, as the screen names it. The person who approves reads it."
+        }
+      },
+      "required": [
+        "PhoneId",
+        "Package",
+        "ObservationId",
+        "Item"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "Reference"
+          ],
+          "properties": {
+            "Gesture": false
+          }
+        },
+        {
+          "required": [
+            "Gesture"
+          ],
+          "properties": {
+            "Reference": false,
+            "Gesture": {
+              "properties": {
+                "End": false,
+                "Text": false
+              }
+            }
+          }
+        }
+      ]
+    },
     "PhoneInputInput": {
       "type": "object",
       "properties": {
@@ -30809,7 +30935,15 @@
         },
         "ScreenSpeed": {
           "$ref": "#/$defs/ScreenModelSpeed",
-          "description": "Opt in for this connection only. Requires an independent visual grant for the current recipe and this exact provider binding."
+          "description": "Opt in for this connection only. Receives the computer screens the Recipe looks at, and the phone applications granted to this exact provider binding."
+        },
+        "Decide": {
+          "$ref": "#/$defs/VersionRef",
+          "description": "Judges whether an utterance speaks to the assistant and whether it asks to stop. An utterance meant for someone else is passed over. Every utterance is answered when omitted."
+        },
+        "Delegate": {
+          "type": "boolean",
+          "description": "Whether the speech model may hand work to the Session's Recipe, correct it while it runs, stop it, and say its result."
         }
       },
       "required": [
@@ -30851,6 +30985,11 @@
                   "required": [
                     "ScreenSpeed"
                   ]
+                },
+                {
+                  "required": [
+                    "Delegate"
+                  ]
                 }
               ]
             }
@@ -30874,6 +31013,11 @@
                 {
                   "required": [
                     "ConvertVoice"
+                  ]
+                },
+                {
+                  "required": [
+                    "Decide"
                   ]
                 },
                 {
@@ -31004,6 +31148,138 @@
         }
       ]
     },
+    "ScreenTimeScope": {
+      "type": "string",
+      "enum": [
+        "Week",
+        "Session"
+      ]
+    },
+    "ScreenTimeUse": {
+      "type": "object",
+      "properties": {
+        "Scope": {
+          "$ref": "#/$defs/ScreenTimeScope"
+        },
+        "UsedMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "LimitMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Scope",
+        "UsedMs",
+        "LimitMs"
+      ],
+      "additionalProperties": false,
+      "description": "The allowance nearest to its end. Operation and listening stop when it is used up."
+    },
+    "ScreenTime": {
+      "type": "object",
+      "properties": {
+        "Revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "WeekMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080,
+          "description": "Minutes of the last seven days; unlimited when absent."
+        },
+        "SessionMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080,
+          "description": "Minutes of one Session; unlimited when absent."
+        },
+        "ListenMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Open voice connections in the last seven days."
+        },
+        "OperateMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Runs at work on phones and computer screens in the last seven days."
+        }
+      },
+      "required": [
+        "Revision",
+        "ListenMs",
+        "OperateMs"
+      ],
+      "additionalProperties": false,
+      "description": "How long the caller's Sessions listened and operated devices, and how long they may."
+    },
+    "ScreenTimeUpdate": {
+      "type": "object",
+      "properties": {
+        "ExpectedRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "WeekMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080,
+          "description": "Minutes of the last seven days; unlimited when absent."
+        },
+        "SessionMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080,
+          "description": "Minutes of one Session; unlimited when absent."
+        }
+      },
+      "required": [
+        "ExpectedRevision"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceWorkEnded": {
+      "type": "object",
+      "properties": {
+        "Runs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 0,
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "Runs"
+      ],
+      "additionalProperties": false,
+      "description": "The runs that were watching or operating the phone or computer and are now cancelled. The voice connections of their Sessions are closed."
+    },
+    "ScreenPicturesCleared": {
+      "type": "object",
+      "properties": {
+        "Count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "Count"
+      ],
+      "additionalProperties": false,
+      "description": "How many pictures of phones and computer screens were deleted from the Session."
+    },
     "VoiceHostFrameType": {
       "type": "string",
       "enum": [
@@ -31013,7 +31289,8 @@
         "Reply",
         "Interrupted",
         "TurnEnded",
-        "Failed"
+        "Failed",
+        "Allowance"
       ]
     },
     "VoiceHostFrame": {
@@ -31052,6 +31329,9 @@
         },
         "Error": {
           "$ref": "#/$defs/ErrorInfo"
+        },
+        "Allowance": {
+          "$ref": "#/$defs/ScreenTimeUse"
         }
       },
       "required": [
@@ -31147,8 +31427,43 @@
               "Error"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "Type": {
+                "const": "Allowance"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "Allowance"
+            ]
+          }
         }
       ]
+    },
+    "RealtimeTool": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+        },
+        "Description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "InputSchema": {}
+      },
+      "required": [
+        "Name",
+        "Description",
+        "InputSchema"
+      ],
+      "additionalProperties": false
     },
     "RealtimeInput": {
       "type": "object",
@@ -31166,6 +31481,15 @@
         "Voice": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        },
+        "Tools": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/RealtimeTool"
+          },
+          "description": "The functions the speech model may call. The connection answers each call over its link."
         }
       },
       "required": [
@@ -32647,6 +32971,9 @@
         },
         "Configuration": {
           "$ref": "#/$defs/ScreenConfiguration"
+        },
+        "Placement": {
+          "$ref": "#/$defs/ScreenPlacement"
         }
       },
       "required": [
@@ -32679,12 +33006,20 @@
             "$ref": "#/$defs/ScreenConfiguration"
           },
           "maxItems": 1024
+        },
+        "Inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenInput"
+          },
+          "maxItems": 1024
         }
       },
       "required": [
         "Devices",
         "Targets",
-        "Pending"
+        "Pending",
+        "Inputs"
       ],
       "additionalProperties": false
     },
@@ -32696,11 +33031,617 @@
         },
         "Configuration": {
           "$ref": "#/$defs/ScreenConfiguration"
+        },
+        "Readable": {
+          "type": "boolean",
+          "description": "Asks for the larger picture a model can read text from, which a later step may refer to."
+        },
+        "Shown": {
+          "type": "boolean",
+          "description": "With Readable: the picture is only shown. No step may refer to it, and it leaves the one that steps refer to alone."
         }
       },
       "required": [
         "Probe",
         "Configuration"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenArea": {
+      "description": "The part of the computer's desktop a screen shows, in millionths of the desktop that absolute positions span.",
+      "type": "object",
+      "properties": {
+        "Left": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "Top": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "Width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "Height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "Left",
+        "Top",
+        "Width",
+        "Height"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenWalkPoint": {
+      "type": "object",
+      "properties": {
+        "X": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "Y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "X",
+        "Y"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenWalkStride": {
+      "type": "object",
+      "properties": {
+        "X": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "Y": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "X",
+        "Y"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenSide": {
+      "type": "string",
+      "enum": [
+        "Right",
+        "Left",
+        "Down",
+        "Up"
+      ]
+    },
+    "ScreenWalk": {
+      "description": "How the pointer reaches a screen that absolute positions do not span. From Anchor, in millionths of that span, it is pushed Toward a side until the desktop ends and comes Back by that many coarse moves. It then stands at Entry. Entry and the distance of one coarse and one fine move are in millionths of the picture.",
+      "type": "object",
+      "properties": {
+        "Anchor": {
+          "$ref": "#/$defs/ScreenWalkPoint"
+        },
+        "Toward": {
+          "$ref": "#/$defs/ScreenSide"
+        },
+        "Back": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "Entry": {
+          "$ref": "#/$defs/ScreenWalkPoint"
+        },
+        "Coarse": {
+          "$ref": "#/$defs/ScreenWalkStride"
+        },
+        "Fine": {
+          "$ref": "#/$defs/ScreenWalkStride"
+        }
+      },
+      "required": [
+        "Anchor",
+        "Toward",
+        "Back",
+        "Entry",
+        "Coarse",
+        "Fine"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenPlacement": {
+      "description": "Where a screen lies on the computer's desktop, as calibration measured it: an area that absolute positions span, or a walk of relative moves. It holds only for the input revision it names. Errors are in hundredths of a frame pixel.",
+      "type": "object",
+      "properties": {
+        "InputRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Area": {
+          "$ref": "#/$defs/ScreenArea"
+        },
+        "Walk": {
+          "$ref": "#/$defs/ScreenWalk"
+        },
+        "MaximumError": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "ErrorLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "InputRevision",
+        "MaximumError",
+        "ErrorLimit"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "Area"
+          ]
+        },
+        {
+          "required": [
+            "Walk"
+          ]
+        }
+      ]
+    },
+    "ScreenInput": {
+      "description": "The one input channel of a computer, shared by all its screens. NodeId is the paired device the module is attached to.",
+      "type": "object",
+      "properties": {
+        "DeviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "NodeId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "Input": {
+          "$ref": "#/$defs/ScreenComponent"
+        }
+      },
+      "required": [
+        "DeviceId",
+        "NodeId",
+        "Revision",
+        "Input"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenInputRef": {
+      "type": "object",
+      "properties": {
+        "DeviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "DeviceId",
+        "Revision"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenIndicator": {
+      "type": "string",
+      "enum": [
+        "NumLock",
+        "CapsLock",
+        "ScrollLock"
+      ]
+    },
+    "ScreenInputState": {
+      "description": "Ready when the module answers and the computer has recognised it, Disconnected when only the module answers.",
+      "type": "object",
+      "properties": {
+        "State": {
+          "$ref": "#/$defs/ScreenAvailability"
+        },
+        "Indicators": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenIndicator"
+          },
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "Paused": {
+          "type": "boolean",
+          "description": "Whether the node holds back all input until a person resumes it."
+        }
+      },
+      "required": [
+        "State",
+        "Indicators"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenInputCheck": {
+      "type": "object",
+      "properties": {
+        "Probe": {
+          "$ref": "#/$defs/ScreenProbe"
+        },
+        "Input": {
+          "$ref": "#/$defs/ScreenComponent"
+        }
+      },
+      "required": [
+        "Probe",
+        "Input"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenCalibration": {
+      "type": "object",
+      "properties": {
+        "Probe": {
+          "$ref": "#/$defs/ScreenProbe"
+        },
+        "Input": {
+          "$ref": "#/$defs/ScreenInput"
+        },
+        "Screens": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenConfiguration"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "Probe",
+        "Input",
+        "Screens"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenPlacementRecord": {
+      "type": "object",
+      "properties": {
+        "TargetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "Revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "Placement": {
+          "$ref": "#/$defs/ScreenPlacement"
+        }
+      },
+      "required": [
+        "TargetId",
+        "Revision",
+        "Placement"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenPlacements": {
+      "type": "object",
+      "properties": {
+        "Items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScreenPlacementRecord"
+          },
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "Items"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenObserveInput": {
+      "type": "object",
+      "properties": {
+        "Screen": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+          "description": "The Screen of an entry returned by ListScreens."
+        }
+      },
+      "required": [
+        "Screen"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenListenInput": {
+      "type": "object",
+      "properties": {
+        "Screen": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+          "description": "The Screen of an entry returned by ListScreens."
+        },
+        "Seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40,
+          "description": "How long to record."
+        }
+      },
+      "required": [
+        "Screen",
+        "Seconds"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenOperateInput": {
+      "type": "object",
+      "properties": {
+        "Screen": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+          "description": "The Screen of an entry returned by ListScreens."
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+          "description": "The latest observation of this screen. It is used up by this call."
+        },
+        "Action": {
+          "$ref": "#/$defs/ScreenAction"
+        }
+      },
+      "required": [
+        "Screen",
+        "ObservationId",
+        "Action"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenDeleteInput": {
+      "type": "object",
+      "properties": {
+        "Screen": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+          "description": "The Screen of an entry returned by ListScreens."
+        },
+        "ObservationId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$",
+          "description": "The latest observation of this screen. It is used up by this call."
+        },
+        "Action": {
+          "$ref": "#/$defs/ScreenAction"
+        },
+        "Item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
+          "description": "The one thing this action deletes, as the screen names it. The person who approves reads it."
+        }
+      },
+      "required": [
+        "Screen",
+        "ObservationId",
+        "Action",
+        "Item"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenOperation": {
+      "description": "One step on a computer's screen. Points are in pixels of the observed picture. Without a place only steps without a point can run.",
+      "type": "object",
+      "properties": {
+        "Probe": {
+          "$ref": "#/$defs/ScreenProbe"
+        },
+        "Input": {
+          "$ref": "#/$defs/ScreenInput"
+        },
+        "Configuration": {
+          "$ref": "#/$defs/ScreenConfiguration"
+        },
+        "Placement": {
+          "$ref": "#/$defs/ScreenPlacement"
+        },
+        "Step": {
+          "$ref": "#/$defs/ScreenStep"
+        }
+      },
+      "required": [
+        "Probe",
+        "Input",
+        "Configuration",
+        "Step"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenOperated": {
+      "description": "Every report was acknowledged and everything was released. Picture is what the screen showed afterwards; whether the step had its effect is for the reader to judge.",
+      "type": "object",
+      "properties": {
+        "Delivered": {
+          "type": "boolean",
+          "const": true
+        },
+        "Picture": {
+          "$ref": "#/$defs/ScreenPicture"
+        }
+      },
+      "required": [
+        "Delivered"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenClipboard": {
+      "description": "Puts text on the clipboard of the computer that runs this client, to be pasted by its keyboard module.",
+      "type": "object",
+      "properties": {
+        "Probe": {
+          "$ref": "#/$defs/ScreenProbe"
+        },
+        "Text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "WhenComposing": {
+          "type": "boolean",
+          "description": "Leaves the clipboard alone unless an input method would turn typed keys into other text."
+        }
+      },
+      "required": [
+        "Probe",
+        "Text"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenCopied": {
+      "description": "The keys that paste, or none when the clipboard was left alone.",
+      "type": "object",
+      "properties": {
+        "Paste": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9]+(\\+[A-Za-z0-9]+){0,5}$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "ScreenSound": {
+      "description": "Takes the next piece of what the computer behind a picture source plays. Without a recording it begins one; each piece follows the one before. A recording nobody continues ends by itself.",
+      "type": "object",
+      "properties": {
+        "Probe": {
+          "$ref": "#/$defs/ScreenProbe"
+        },
+        "Configuration": {
+          "$ref": "#/$defs/ScreenConfiguration"
+        },
+        "Seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "Recording": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        }
+      },
+      "required": [
+        "Probe",
+        "Configuration",
+        "Seconds"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenHeard": {
+      "description": "Signed 16-bit little-endian stereo PCM at 48 kHz.",
+      "type": "object",
+      "properties": {
+        "Recording": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+        },
+        "Pcm": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 1024000,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+        }
+      },
+      "required": [
+        "Recording",
+        "Pcm"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenInputOrder": {
+      "type": "string",
+      "enum": [
+        "Pause",
+        "Resume"
+      ]
+    },
+    "ScreenInputControl": {
+      "type": "object",
+      "properties": {
+        "Target": {
+          "$ref": "#/$defs/ScreenInputRef"
+        },
+        "Order": {
+          "$ref": "#/$defs/ScreenInputOrder"
+        }
+      },
+      "required": [
+        "Target",
+        "Order"
+      ],
+      "additionalProperties": false
+    },
+    "ScreenInputHandoff": {
+      "type": "object",
+      "properties": {
+        "Probe": {
+          "$ref": "#/$defs/ScreenProbe"
+        },
+        "Input": {
+          "$ref": "#/$defs/ScreenComponent"
+        },
+        "Order": {
+          "$ref": "#/$defs/ScreenInputOrder"
+        }
+      },
+      "required": [
+        "Probe",
+        "Input",
+        "Order"
       ],
       "additionalProperties": false
     }

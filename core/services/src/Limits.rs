@@ -9,6 +9,8 @@ pub const MemoryRequestBytes: usize = ArmillaryProtocol::LimitMemoryRequestBytes
 /// Events returned by one read. Announced as `eventPage`.
 pub const EventPage: u32 = ArmillaryProtocol::LimitEventPage as u32;
 
+/// How long one request waits for a step of a driven Run.
+pub(crate) const StepWait: std::time::Duration = std::time::Duration::from_secs(20);
 /// One configured tool or Job description.
 pub(crate) const DescriptionBytes: usize = 16_384;
 /// Output tokens one Recipe budget may grant.

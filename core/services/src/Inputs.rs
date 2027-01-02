@@ -100,6 +100,7 @@ impl ServerCore {
             Skill: First.Request.Skill.clone(),
             Input: First.Request.Input.clone(),
             AttemptOf: None,
+            Driven: None,
             Workflow: None,
             Attachments: None,
         };

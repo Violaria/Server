@@ -47,14 +47,21 @@ impl Capabilities {
     pub(crate) async fn ScreenMedia(
         &self,
         Context: &SessionContext,
+        Tool: &str,
         Bytes: &[u8],
+        MediaType: &str,
     ) -> Result<ArmillaryProtocol::ArtifactRef> {
+        let Kind = if MediaType.starts_with("image/") {
+            "ImageAttachment"
+        } else {
+            "AudioAttachment"
+        };
         self.Artifacts
             .Publish(
                 &ArmillaryServerPorts::SessionArtifacts(&Context.SessionId),
                 Bytes,
-                "image/jpeg",
-                json!({"Kind":"ImageAttachment","Origin":"PhoneObserve","Untrusted":true}),
+                MediaType,
+                json!({"Kind":Kind,"Origin":Tool,"Untrusted":true}),
             )
             .await
     }

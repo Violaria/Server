@@ -1,5 +1,6 @@
 //! The directory owns identity. Node reports are evidence of availability only.
 use super::*;
+mod ScreenInputs;
 mod Screens;
 use ArmillaryServerPorts::MobileCall;
 use ArmillaryServerPorts::StableJson::Digest as Hash;

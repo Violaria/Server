@@ -17,6 +17,7 @@ mod GeminiMusicGeneration;
 mod GitLabProjects;
 mod Images;
 mod JmapMail;
+mod Listen;
 mod MarkdownSources;
 mod MediaChat;
 mod MediaWikiSource;
@@ -50,6 +51,7 @@ pub use Images::{
     OpenAiImages, ParseGeneration,
 };
 pub use JmapMail::{AttachmentBytes as MailAttachmentBytes, Jmap, MailCapability};
+pub use Listen::GeminiListen;
 pub use MarkdownSources::{
     Markdown, NoteDriver, NoteFolders, NotePassage, NoteRoot, NoteSelection, NoteSource,
     SnippetFolder, WikiFolder,
@@ -63,12 +65,32 @@ pub use OpenAIEmbeddingDriver::OpenAiEmbeddings;
 pub use OpenAIRealtimeSpeech::{OpenAiSpeech, RealtimeUrl};
 pub use ProviderVoice::{Provider as RealtimeProvider, RealtimeVoice};
 pub use RAGFlowSearch::RagFlow;
-pub use ScreenImage::Reduce as ReduceScreenImage;
+pub use ScreenImage::{
+    Bytes as ScreenImageBytes, Reduce as ReduceScreenImage, Sketch as SketchScreenImage,
+};
 pub use SeedImageGeneration::SeedImages;
 pub use SeedVideoGeneration::SeedVideo;
 pub use Transcribe::{GeminiTranscribe, OpenAiTranscribe, WaveSeconds};
 pub use Triton::Triton as TritonDriver;
 pub use VoiceSynthesis::{GptSoVits, RvcVoice};
+
+/// What a model is told of a text result. The Host takes 16 KiB of summary, and
+/// the whole text stays in the result itself.
+fn Preview(Text: &str) -> String {
+    let mut Left = 14_000_usize;
+    Text.chars()
+        .take_while(|Letter| {
+            let Written = if Letter.is_control() {
+                6
+            } else {
+                Letter.len_utf8().max(2)
+            };
+            let Fits = Written <= Left;
+            Left = Left.saturating_sub(Written);
+            Fits
+        })
+        .collect()
+}
 
 /// Every capability driver built into this crate, for one transport.
 pub fn BuiltIn(Transport: &Arc<HttpTransport>) -> Vec<Arc<dyn CapabilityDriver>> {

@@ -106,6 +106,7 @@ impl ServerCore {
             Controls: None,
             Skill: None,
             AttemptOf: None,
+            Driven: None,
             Workflow: None,
             Attachments: None,
         };

@@ -18,12 +18,47 @@ use std::{
 pub(crate) const Owner: Caller = Caller::LocalOwner;
 pub(crate) const Gib: u64 = 1 << 30;
 
-/// A model that calls the tool its input names and then ends the Run.
-async fn Chat(Json(Body): Json<Value>) -> axum::response::Response {
-    let Last = Body["messages"].as_array().unwrap().last().unwrap().clone();
-    let Request: Value =
-        serde_json::from_str(Last["content"].as_str().unwrap_or_default()).unwrap_or_default();
-    let (Delta, Finish) = if Last["role"] == "tool" || Request.get("Tool").is_none() {
+/// The call an input of several steps comes to next. `$Last` stands for the
+/// observation of the answer before it.
+fn Following(Messages: &[Value]) -> Option<Value> {
+    let Text = |Message: &Value| -> Value {
+        serde_json::from_str(Message["content"].as_str().unwrap_or_default()).unwrap_or_default()
+    };
+    let (Begin, Plan) = Messages
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, Message)| Message["role"] == "user")
+        .map(|(Index, Message)| (Index, Text(Message)))
+        .find(|(_, Plan)| Plan["Steps"].is_array())?;
+    let Answers: Vec<_> = Messages[Begin..]
+        .iter()
+        .filter(|Message| Message["role"] == "tool")
+        .collect();
+    let mut Step = Plan["Steps"][Answers.len()].clone();
+    if Step["Arguments"]["ObservationId"] == "$Last" {
+        let Answer = Answers.last()?["content"].as_str()?;
+        let Id = Answer.split("\"ObservationId\":\"").nth(1)?.get(..36)?;
+        Step["Arguments"]["ObservationId"] = json!(Id);
+    }
+    Some(Step)
+}
+
+/// A model that calls the tools its input names and then ends the Run.
+async fn Chat(
+    axum::extract::State(Requests): axum::extract::State<Requests>,
+    Json(Body): Json<Value>,
+) -> axum::response::Response {
+    Requests.lock().unwrap().push(Body.clone());
+    let Messages = Body["messages"].as_array().unwrap();
+    let Last = Messages.last().unwrap().clone();
+    let Steps = Following(Messages);
+    let Request: Value = Steps.clone().unwrap_or_else(|| {
+        serde_json::from_str(Last["content"].as_str().unwrap_or_default()).unwrap_or_default()
+    });
+    let (Delta, Finish) = if (Steps.is_none() && Last["role"] == "tool")
+        || Request.get("Tool").is_none()
+    {
         (json!({"content":"Accepted result."}), "stop")
     } else {
         (
@@ -41,8 +76,11 @@ async fn Chat(Json(Body): Json<Value>) -> axum::response::Response {
         .into_response()
 }
 
+type Requests = Arc<Mutex<Vec<Value>>>;
 pub(crate) struct Fixture {
     pub Host: Arc<Host>,
+    /// Every request the model received.
+    pub Requests: Requests,
     Task: tokio::task::JoinHandle<()>,
     pub Directory: Arc<tempfile::TempDir>,
 }
@@ -61,13 +99,12 @@ impl Fixture {
         let Dir = tempfile::tempdir().unwrap();
         let Listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let Endpoint = format!("http://{}", Listener.local_addr().unwrap());
+        let Requests = Requests::default();
+        let Routes = Router::new()
+            .route("/v1/chat/completions", post(Chat))
+            .with_state(Requests.clone());
         let Task = tokio::spawn(async move {
-            axum::serve(
-                Listener,
-                Router::new().route("/v1/chat/completions", post(Chat)),
-            )
-            .await
-            .unwrap();
+            axum::serve(Listener, Routes).await.unwrap();
         });
         let Config: HostConfig = serde_json::from_value(json!({
             "DataDir": Dir.path().join("data"),
@@ -97,6 +134,7 @@ impl Fixture {
         crate::ModelRoutes::Single(&Host.Store, "brain", 1).await;
         Self {
             Host,
+            Requests,
             Task,
             Directory: Arc::new(Dir),
         }
@@ -499,6 +537,10 @@ pub(crate) struct DeviceState {
     /// Ends the remote commands that are held.
     Released: tokio::sync::Notify,
     Shells: Mutex<BTreeMap<String, FakeShell>>,
+    /// The fault the next screen step ends with.
+    pub Refusal: Mutex<Option<Value>>,
+    /// An input method turns typed keys into other text.
+    pub Composes: AtomicBool,
 }
 fn Shown(View: Value) -> Option<DeviceReply> {
     Some(serde_json::from_value(json!({"Shell": View})).unwrap())
@@ -564,6 +606,42 @@ impl DeviceState {
                     &Arguments["Operation"],
                 )
                 .await
+            }
+            DeviceCallKind::Screen => {
+                let Tool = Tool.unwrap();
+                let Operates = Tool.Name == "ScreenOperation";
+                if Operates && let Some(Fault) = self.Refusal.lock().unwrap().take() {
+                    return Some(serde_json::from_value(json!({ "Fault": Fault })).unwrap());
+                }
+                let Id = ArmillaryServerPorts::Id;
+                let Picture = json!({
+                    "Frame":{"ObservationId":Id(),"Number":1,"Space":"FramePixels","Width":64,"Height":32},
+                    "GeometryId":Id(),"Changed":true,"Stable":true,
+                    "Jpeg":STANDARD.encode(include_bytes!("Screen.jpg"))
+                });
+                let Content = if Tool.Name == "ScreenClipboard" {
+                    let Always = Tool.Arguments.get("WhenComposing").is_none();
+                    if Always || self.Composes.load(Ordering::SeqCst) {
+                        json!({"Paste":"Ctrl+V"})
+                    } else {
+                        json!({})
+                    }
+                } else if Tool.Name == "ScreenSound" {
+                    // A quiet tone: half of the samples at a quarter of full scale.
+                    let Bytes = Tool.Arguments["Seconds"].as_u64().unwrap() as usize * 192_000;
+                    let Pcm: Vec<u8> = [0, 0, 0, 32].into_iter().cycle().take(Bytes).collect();
+                    let Recording = Tool.Arguments["Recording"].as_str();
+                    let Recording = Recording.map_or_else(Id, str::to_owned);
+                    json!({"Recording":Recording,"Pcm":STANDARD.encode(Pcm)})
+                } else if Tool.Name == "ScreenInventory" {
+                    OwnDesktop()
+                } else if Operates {
+                    json!({"Delivered":true,"Picture":Picture})
+                } else {
+                    Picture
+                };
+                let Result = json!({"CallId":Tool.Id,"Name":Tool.Name,"Content":Content,"IsError":false,"Artifacts":[]});
+                Some(serde_json::from_value(json!({ "Result": Result })).unwrap())
             }
             _ => None,
         }
@@ -717,4 +795,18 @@ impl Drop for FakeDevice {
     fn drop(&mut self) {
         self.Task.abort();
     }
+}
+
+/// The second of two equal screens side by side, and the input of their system.
+fn OwnDesktop() -> Value {
+    let Item = |Role: &str, Driver: &str, Able: Value| {
+        json!({"Role":Role,"Driver":Driver,"Endpoint":"one","Title":Driver,
+            "Capabilities":Able,"Parameters":[]})
+    };
+    json!({"Items":[
+        Item("Source", "Desktop", json!([{"Name":"DesktopArea","Value":"500000,0,500000,1000000"}])),
+        Item("Input", "ReadOnly", json!([])),
+        Item("Input", "System", json!([{"Name":"AbsoluteRange","Value":"65535"},
+            {"Name":"SystemDesktop","Value":"true"},{"Name":"UnicodeText","Value":"true"}])),
+    ]})
 }

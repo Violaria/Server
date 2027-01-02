@@ -248,6 +248,25 @@ impl SessionService {
         }
         Ok(View)
     }
+    /// The control of a driven Run, for the client that started it.
+    pub(crate) async fn Driven(&self, Caller: &Caller, Run: &str) -> Result<Arc<Control>> {
+        let View = self.Identity.ReachRun(Caller, Run).await?;
+        if !Caller.HasScope(&Scope::SessionsWrite) || View.Actor != Some(Caller.Actor()) {
+            return Err(Fault::New(
+                "Permission.Denied",
+                "Only the client that started this Run decides its steps",
+            ));
+        }
+        self.Control(Run)
+            .await
+            .filter(|Control| Control.Steps.Driven())
+            .ok_or_else(|| {
+                Fault::New(
+                    "Run.StepsEnded",
+                    "The Run has ended or takes its steps from a model",
+                )
+            })
+    }
     pub(crate) async fn Cancel(
         &self,
         Resources: &impl SessionResources,

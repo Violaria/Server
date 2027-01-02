@@ -147,7 +147,7 @@ impl ToolHost for Tools {
         Ok(Result)
     }
     fn Describe(&self) -> Vec<ToolDefinition> {
-        ["Read", "Set", "Effect"]
+        ["Read", "Set", "Effect", "ScreenDelete"]
             .map(|Name| ToolDefinition {
                 Freeform: None,
                 Attributes: ArmillaryServerPorts::ToolAttributePolicy::Plain(Name),
@@ -163,7 +163,7 @@ impl ToolHost for Tools {
                 .into(),
                 SideEffect: match Name {
                     "Set" => SideEffect::Idempotent,
-                    "Effect" => SideEffect::Reconcile,
+                    "Effect" | "ScreenDelete" => SideEffect::Reconcile,
                     _ => SideEffect::None,
                 },
             })
@@ -230,7 +230,7 @@ impl Harness {
         let Dir = tempfile::tempdir().unwrap();
         let Store = Store::Open(Dir.path()).await.unwrap();
         let Snapshot: SessionSnapshot = serde_json::from_value(json!({
-            "Recipe":{"Id":"Recipe","Revision":1,"ModelRoute":{"Id":"Model"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","Set","Effect"],"RequireApproval":if Approve {vec!["Read","Set","Effect"]} else {vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
+            "Recipe":{"Id":"Recipe","Revision":1,"ModelRoute":{"Id":"Model"},"Prompts":{"System":{"Mode":"None"}},"Permissions":{"AllowedTools":["Read","Set","Effect","ScreenDelete"],"RequireApproval":if Approve {vec!["Read","Set","Effect","ScreenDelete"]} else {vec![]}},"Budget":{"MaxTurns":4,"MaxOutputTokens":1024,"TimeoutSeconds":10}},
             "Binding":{"Id":"Model","Revision":1,"Instance":{"Id":"Instance"},"ProviderModel":"Fixture","ContextTokens":8192,"MaxOutputTokens":1024,"Capabilities":["Chat"],"Parameters":{},"Recipe":{"Version":"1","Profile":"Agent"}},
             "Instance":{"Id":"Instance","Revision":1,"Driver":"vLLM","Endpoint":"http://127.0.0.1:1","ResourceGroup":"g","MaxConcurrency":1,"Parameters":{"ContextMeter":"Utf8Estimate"}},"Prompts":{},"ToolDefinitions":Tools.Describe()
         })).unwrap();
@@ -256,6 +256,7 @@ impl Harness {
                     Workflow: None,
                     Input: "test".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 },
             )
@@ -714,6 +715,7 @@ async fn ActualProcessExitKeepsRejectionBeforeOrderedMessageCompletion() {
                     Workflow: None,
                     Input: "test".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 },
             )
@@ -958,6 +960,37 @@ async fn MessageReviewRequiresAnotherExplicitDecisionAfterTheInterval() {
 }
 
 #[tokio::test]
+async fn DeletingForGoodWaitsForAPersonInEveryMode() {
+    let Tools = Arc::new(Tools::default());
+    let Harness = Harness::New(&Tools, true).await;
+    let Session = Harness.Context.SessionId.clone();
+    Harness
+        .Store
+        .SetApprovalMode(&Session, "ApproveAll", "Owner")
+        .await
+        .unwrap();
+    let Task = Harness.Start(
+        Tools.clone(),
+        vec![vec![
+            Call("First", "Effect", "Ok"),
+            Call("Gone", "ScreenDelete", "Ok"),
+        ]],
+    );
+    let Approval = Harness.Approval("Gone").await;
+    assert!(Approval.SuggestedRules.is_none());
+    let Early = Harness.Store.DecideApproval(&Approval.Id, "Approve").await;
+    assert_eq!(Early.unwrap_err().Code, "Approval.ReviewPending");
+    tokio::time::sleep(Duration::from_secs(LimitSensitiveReviewSeconds)).await;
+    Harness
+        .Store
+        .DecideApproval(&Approval.Id, "Approve")
+        .await
+        .unwrap();
+    Task.await.unwrap().unwrap();
+    assert_eq!(Tools.Log.lock().unwrap().len(), 4);
+}
+
+#[tokio::test]
 async fn MessageReviewMayBeDeniedImmediatelyWithoutADigest() {
     let Tools = Arc::new(Tools::default());
     let Harness = Harness::New(&Tools, true).await;
@@ -991,6 +1024,12 @@ async fn UpgradeStartsOneReviewForPendingMessagesAndBlocksUnsafeRollback() {
     .await
     .unwrap();
     let Rollback = include_str!("../schema/rollback/67-ApprovalReview.sql");
+    let Later = concat!(
+        include_str!("../schema/rollback/69-ScreenTime.sql"),
+        "\n",
+        include_str!("../schema/rollback/68-ScreenInputs.sql")
+    );
+    sqlx::raw_sql(Later).execute(&Database).await.unwrap();
     sqlx::raw_sql(Rollback).execute(&Database).await.unwrap();
     let Call = Call("Review", "Effect", "Message");
     let Preview = Tools.Prepare(&Harness.Context, &Call).await.unwrap();
@@ -1006,6 +1045,7 @@ async fn UpgradeStartsOneReviewForPendingMessagesAndBlocksUnsafeRollback() {
     Store::Open(Harness._Dir.path()).await.unwrap();
     let Timestamp = Read().await.unwrap();
     assert!(Timestamp >= Started);
+    sqlx::raw_sql(Later).execute(&Database).await.unwrap();
     assert!(sqlx::raw_sql(Rollback).execute(&Database).await.is_err());
     Store::Open(Harness._Dir.path()).await.unwrap();
     assert_eq!(Read().await.unwrap(), Timestamp);

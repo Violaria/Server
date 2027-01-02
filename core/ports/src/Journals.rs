@@ -195,6 +195,8 @@ pub trait SummaryProgramJournal: CompactionJournal {
 #[async_trait]
 pub trait RunJournal: SummaryProgramJournal + ToolJournal {
     async fn PendingSampling(&self) -> Result<Option<SamplingReservation>>;
+    /// Publish a step an external client decided and count it as one turn.
+    async fn RecordStep(&self, Call: &ToolCall) -> Result<()>;
     /// Atomically publish the projection and complete this Run. No final transition follows.
     async fn CommitCompaction(&self, Checkpoint: &ContextCompaction) -> Result<()>;
     async fn ReuseCompaction(&self, Request: &CompactionReuse) -> Result<()>;

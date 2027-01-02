@@ -28,6 +28,22 @@ pub(crate) async fn CancelRun(
 ) -> Api<RunView> {
     Ok(Json(Service.Cancel(&Caller, &Run).await?))
 }
+pub(crate) async fn StepRun(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Run): RoutePath<String>,
+    Body: Body,
+) -> Api<RunStepView> {
+    let Call = Parse(Body, "ToolCall")?;
+    Ok(Json(Service.StepRun(&Caller, &Run, &Call).await?))
+}
+pub(crate) async fn FinishRun(
+    Extension(Caller): Extension<ArmillaryServerCore::Caller>,
+    State(Service): State<Arc<Service>>,
+    RoutePath(Run): RoutePath<String>,
+) -> Api<RunView> {
+    Ok(Json(Service.FinishRun(&Caller, &Run).await?))
+}
 pub(crate) async fn RunSnapshot(
     Extension(Caller): Extension<ArmillaryServerCore::Caller>,
     State(Service): State<Arc<Service>>,

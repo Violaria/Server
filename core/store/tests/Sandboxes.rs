@@ -2,6 +2,10 @@ use ArmillaryStore::Store;
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 const Rollback: &str = concat!(
+    include_str!("../schema/rollback/69-ScreenTime.sql"),
+    "\n",
+    include_str!("../schema/rollback/68-ScreenInputs.sql"),
+    "\n",
     include_str!("../schema/rollback/67-ApprovalReview.sql"),
     "\n",
     include_str!("../schema/rollback/66-DeviceScreens.sql"),

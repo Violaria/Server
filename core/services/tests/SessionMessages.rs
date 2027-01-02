@@ -199,6 +199,7 @@ impl Fixture {
                     Skill: None,
                     Input: Input.into(),
                     AttemptOf: None,
+                    Driven: None,
                     Workflow: None,
                     Attachments: None,
                 },

@@ -2,7 +2,8 @@
 //! cannot turn an unadvertised parameter into a new path or a new driver.
 use super::Refusal;
 use ArmillaryProtocol::{
-    ScreenCatalog, ScreenComponent, ScreenConfiguration, ScreenRole, ValidateDocument,
+    ScreenCatalog, ScreenComponent, ScreenConfiguration, ScreenOffering, ScreenRole,
+    ValidateDocument,
 };
 use std::collections::BTreeSet;
 
@@ -28,6 +29,26 @@ pub fn ValidateCatalog(Catalog: &ScreenCatalog) -> Result<(), Refusal> {
     }
     Ok(())
 }
+/// The offer a component selects, with every setting among its parameters.
+pub fn ValidateComponent<'a>(
+    Catalog: &'a ScreenCatalog,
+    Role: ScreenRole,
+    Part: &ScreenComponent,
+) -> Result<&'a ScreenOffering, Refusal> {
+    let Item = Catalog
+        .Items
+        .iter()
+        .find(|C| C.Role == Role && C.Driver == Part.Driver && C.Endpoint == Part.Endpoint)
+        .ok_or(Refusal::Stale)?;
+    if !Part.Settings.iter().all(|(Key, Value)| {
+        Item.Parameters
+            .iter()
+            .any(|P| P.Name == *Key && (P.Choices.is_empty() || P.Choices.contains(Value)))
+    }) {
+        return Err(Refusal::Invalid);
+    }
+    Ok(Item)
+}
 pub fn ValidateConfiguration(
     Catalog: &ScreenCatalog,
     Config: &ScreenConfiguration,
@@ -38,21 +59,8 @@ pub fn ValidateConfiguration(
     if Config.Name.trim().is_empty() {
         return Err(Refusal::Invalid);
     }
-    let Check = |Role: ScreenRole, Part: &ScreenComponent| {
-        let Item = Catalog
-            .Items
-            .iter()
-            .find(|C| C.Role == Role && C.Driver == Part.Driver && C.Endpoint == Part.Endpoint)
-            .ok_or(Refusal::Stale)?;
-        if !Part.Settings.iter().all(|(Key, Value)| {
-            Item.Parameters
-                .iter()
-                .any(|P| P.Name == *Key && (P.Choices.is_empty() || P.Choices.contains(Value)))
-        }) {
-            return Err(Refusal::Invalid);
-        }
-        Ok(())
-    };
+    let Check =
+        |Role: ScreenRole, Part: &ScreenComponent| ValidateComponent(Catalog, Role, Part).map(drop);
     Check(ScreenRole::Source, &Config.Source)?;
     Check(ScreenRole::Input, &Config.Input)?;
     let mut Seen = BTreeSet::new();

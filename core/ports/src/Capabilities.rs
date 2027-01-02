@@ -69,6 +69,11 @@ pub trait CapabilityDriver: Send + Sync {
     ) -> Result<()> {
         Ok(())
     }
+    /// How often a live session of this driver is given a picture while it
+    /// watches a screen. None when it takes no pictures.
+    fn WatchInterval(&self) -> Option<std::time::Duration> {
+        None
+    }
     /// Adapter-owned normalization; unknown provider fields remain raw evidence.
     fn NativeUsage(&self, Usage: &Value) -> GatewayUsage {
         Gateway::Accounting::OpaqueUsage(Usage)

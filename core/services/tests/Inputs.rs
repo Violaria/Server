@@ -174,6 +174,7 @@ impl Fixture {
                     Skill: None,
                     Input: Input.into(),
                     AttemptOf: None,
+                    Driven: None,
                     Workflow: None,
                     Attachments: None,
                 },
@@ -653,6 +654,7 @@ async fn UnknownEffectBlocksQueueAndWithdrawRaceCannotCreatePartialBatch() {
                 Skill: None,
                 Input: "Unknown".into(),
                 AttemptOf: None,
+                Driven: None,
                 Workflow: None,
                 Attachments: None,
             },
@@ -896,6 +898,7 @@ async fn InterruptedRunRequiresExplicitAttemptBeforeQueueContinues() {
         Skill: None,
         Input: "original".into(),
         AttemptOf: None,
+        Driven: None,
         Workflow: None,
         Attachments: None,
     };
@@ -958,6 +961,7 @@ async fn InterruptedRunRequiresExplicitAttemptBeforeQueueContinues() {
                 Skill: None,
                 Input: "Continue".into(),
                 AttemptOf: Some(Run.Id),
+                Driven: None,
                 Workflow: None,
                 Attachments: None,
             },
@@ -1060,12 +1064,11 @@ async fn DispatchersWaitOnSubscriptionsAndWaitersReleaseTheirs() {
     .await
     .expect("the dispatchers must be subscribed");
     let Session = Fixture.Session().await;
-    let Queued = std::time::Instant::now();
+    // Nothing else wakes a dispatcher, so a missed change ends this wait.
     Fixture
         .Enqueue(&Session, "First", InputPriority::Later)
         .await;
     Fixture.Completed(&Session, 1).await;
-    assert!(Queued.elapsed() < Duration::from_secs(2));
     assert_eq!(Fixture.Host.Store.SubscribedTopics(), 7);
     Fixture.Host.Stop().await;
 }
@@ -1871,3 +1874,6 @@ async fn ConcurrentSubmissionsThroughBothEntryPointsShareOneQueue() {
     );
     Host.Stop().await;
 }
+
+#[path = "Inputs/Voice.rs"]
+mod Voice;

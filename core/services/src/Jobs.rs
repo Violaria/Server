@@ -5,8 +5,10 @@ use ArmillaryServerPorts::{Digest, EventSink, JobExecutor, JobOutput, JobPreview
 use ArmillaryServerPorts::{ExecutionClass, JobAdmissionPolicy};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+pub(crate) mod Allowance;
 mod Interactions;
 pub(crate) mod Phones;
+mod Screens;
 use JobAdmissionPolicy::{Admission, Decision, Grant, Limits};
 pub use Phones::PhoneReadoutGrant;
 
@@ -137,6 +139,8 @@ pub(super) fn WorkflowExecutor(
 
 pub struct JobManager {
     Phones: Phones::Manager,
+    Screens: Screens::Manager,
+    Clock: Allowance::Clock,
     pub(crate) PhoneChanges: Arc<Phones::Changes>,
     Identity: Option<Arc<IdentityService>>,
     Store: Store,
@@ -337,6 +341,8 @@ impl JobManager {
             Phones: Phones::Manager::New(Store.clone()),
             Store,
             Identity: Devices.as_ref().map(|Value| Value.Identity.clone()),
+            Screens: Screens::Manager::New(Devices),
+            Clock: Default::default(),
             PhoneChanges: Arc::default(),
             Admission: Admission::New(Limits),
             Permits: Mutex::new(BTreeMap::new()),
@@ -1218,6 +1224,9 @@ impl JobManager {
                 self.InteractionSpec(&Terminal.InteractionDescription, &ImplementationDigest),
             );
         }
+        if self.Screens.Available() {
+            Tools.extend(Screens::Specs());
+        }
         if PhoneDescription.is_some() {
             Tools.extend(Phones::Specs(&Phones::Descriptions()));
         }
@@ -1585,7 +1594,9 @@ impl ToolHost for JobTools {
             };
             return Ok(Phones::Preview(&Request, Call));
         }
-        if matches!(Call.Name.as_str(), ListDevices | ListPhones) && self.Jobs.is_some() {
+        if (matches!(Call.Name.as_str(), ListDevices | ListPhones) || Screens::Known(&Call.Name))
+            && self.Jobs.is_some()
+        {
             self.ValidateFor(Context, Call)?;
             return Ok(None);
         }
@@ -1624,8 +1635,14 @@ impl ToolHost for JobTools {
             && Phones::Known(&Call.Name)
         {
             self.ValidateFor(Context, Call)?;
-            return Box::pin(Jobs.PhoneTool(Context, Call, Preview, &self.Capabilities, Events))
-                .await;
+            let Work = Jobs.PhoneTool(Context, Call, Preview, &self.Capabilities, Events);
+            return Box::pin(Jobs.WithinAllowance(Context, Call, Work)).await;
+        }
+        if let Some(Jobs) = &self.Jobs
+            && Screens::Known(&Call.Name)
+        {
+            self.ValidateFor(Context, Call)?;
+            return Box::pin(Jobs.ScreenCall(Context, Call, &self.Capabilities)).await;
         }
         if matches!(
             Call.Name.as_str(),
@@ -1663,6 +1680,10 @@ impl ToolHost for JobTools {
                     "Tool.InvalidPreview",
                     "Phone calls require preparation",
                 ));
+            }
+            if Screens::Known(&Call.Name) {
+                self.ValidateFor(Context, Call)?;
+                return Box::pin(Jobs.ScreenCall(Context, Call, &self.Capabilities)).await;
             }
             if Call.Name == ListPhones {
                 self.ValidateFor(Context, Call)?;

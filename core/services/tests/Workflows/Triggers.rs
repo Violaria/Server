@@ -167,6 +167,7 @@ async fn AssertInterruptedRunRetriesOnlyWithItsWorkflowSelector(
                     Skill: None,
                     Input: "Retry".into(),
                     AttemptOf: Some(Run.into()),
+                    Driven: None,
                     Workflow: None,
                     Attachments: None,
                 }
@@ -190,6 +191,7 @@ async fn AssertInterruptedRunRetriesOnlyWithItsWorkflowSelector(
                 Skill: None,
                 Input: "Retry".into(),
                 AttemptOf: Some(Run.into()),
+                Driven: None,
                 Workflow: Selector,
                 Attachments: None,
             },
@@ -823,6 +825,7 @@ async fn TriggerRecoveryChild() {
                         })
                         .unwrap(),
                         AttemptOf: None,
+                        Driven: None,
                         Workflow: Some(WorkflowRunInput {
                             ConfirmationDigest: None,
                             Candidate: None,

@@ -79,8 +79,12 @@ impl WorkspaceService {
 }
 
 use ArmillaryProtocol::{
-    DeviceCall, DeviceCallKind, ScreenAssignment, ScreenCapture, ScreenPicture, ScreenRead,
+    DeviceCall, DeviceCallKind, ScreenAssignment, ScreenCalibration, ScreenCapture, ScreenInput,
+    ScreenInputCheck, ScreenInputControl, ScreenInputHandoff, ScreenInputRef, ScreenInputState,
+    ScreenPicture, ScreenPlacementRecord, ScreenPlacements, ScreenRead, ScreenRole, ScreenTargets,
 };
+use ArmillaryServerPorts::Screen::{Capabilities, Equipment, ValidateComponent};
+
 impl WorkspaceService {
     fn ScreenAccess(&self, Caller: &Caller) -> Result<()> {
         Caller.RequireScope(&Scope::DevicesJoin)?;
@@ -166,9 +170,162 @@ impl WorkspaceService {
         let Probe = self.ScreenProbe(Caller, &Target.NodeId).await?;
         let Inventory = self.Inventory(Caller, &Probe).await?;
         ValidateConfiguration(&Inventory, &Target.Configuration).map_err(|_| Stale())?;
-        self.Store
+        let Gear = Equipment::Select(&Inventory, &Target.Configuration).map_err(|_| Stale())?;
+        // A node shows its own desktop, never that of another computer.
+        if Gear.Source.DesktopArea.Area().is_some() && Target.DeviceId != Target.NodeId {
+            return Err(Denied());
+        }
+        let Saved = self
+            .Store
             .AssignScreen(Caller.Owner(), Target, &Probe.Registration)
+            .await?;
+        let Computer = (Saved.DeviceId.as_str(), Saved.NodeId.as_str());
+        self.LocateScreens(Caller, &Inventory, Computer).await?;
+        let Read = ScreenRead {
+            TargetId: Saved.Configuration.TargetId,
+            BindingRevision: Saved.Configuration.BindingRevision,
+            Revision: Saved.Configuration.Revision,
+        };
+        self.Store.ScreenAssignment(Caller.Owner(), &Read).await
+    }
+    /// Takes over the places that the system of a computer tells for its own
+    /// screens and its own input. Hardware beside a computer has to be measured.
+    async fn LocateScreens(
+        &self,
+        Caller: &Caller,
+        Inventory: &ScreenCatalog,
+        (Device, Node): (&str, &str),
+    ) -> Result<()> {
+        let Known = self.Store.ScreenTargets(Caller.Owner()).await?;
+        let Some(Input) = Known
+            .Inputs
+            .into_iter()
+            .find(|Input| Input.DeviceId == Device && Input.NodeId == Node)
+        else {
+            return Ok(());
+        };
+        let Items: Vec<_> = Known
+            .Targets
+            .into_iter()
+            .filter(|Target| Target.DeviceId == Device && Target.NodeId == Node)
+            .filter_map(|Target| {
+                // A screen that is off right now keeps the place it had.
+                let Screen = Target.Configuration;
+                let Placement = Equipment::Locate(Inventory, &Screen, &Input).ok()??;
+                Some(ScreenPlacementRecord {
+                    TargetId: Screen.TargetId,
+                    Revision: Screen.Revision,
+                    Placement,
+                })
+            })
+            .collect();
+        self.Store
+            .LocateScreens(Caller.Owner(), &Input, &Items)
             .await
+    }
+    pub async fn AssignScreenInput(
+        &self,
+        Caller: &Caller,
+        Target: ScreenInput,
+    ) -> Result<ScreenInput> {
+        let Probe = self.ScreenProbe(Caller, &Target.NodeId).await?;
+        let Inventory = self.Inventory(Caller, &Probe).await?;
+        let Offer =
+            ValidateComponent(&Inventory, ScreenRole::Input, &Target.Input).map_err(|_| Stale())?;
+        // The watch-only entry of a node is not a channel a computer can have.
+        if Offer.Capabilities.is_empty() {
+            return Err(Denied());
+        }
+        let Able = Capabilities::Read(&Offer.Capabilities).map_err(|_| Stale())?;
+        // The system of a node takes input for that computer alone.
+        if Able.SystemDesktop && Target.DeviceId != Target.NodeId {
+            return Err(Denied());
+        }
+        let Saved = self
+            .Store
+            .AssignScreenInput(Caller.Owner(), Target, &Probe.Registration)
+            .await?;
+        let Computer = (Saved.DeviceId.as_str(), Saved.NodeId.as_str());
+        self.LocateScreens(Caller, &Inventory, Computer).await?;
+        Ok(Saved)
+    }
+    pub async fn RemoveScreenInput(&self, Caller: &Caller, Input: &ScreenInputRef) -> Result<()> {
+        self.ScreenAccess(Caller)?;
+        self.Store.RemoveScreenInput(Caller.Owner(), Input).await
+    }
+    pub async fn ReadScreenInput(
+        &self,
+        Caller: &Caller,
+        Input: &ScreenInputRef,
+    ) -> Result<ScreenInputState> {
+        self.ScreenAccess(Caller)?;
+        let Current = self.Store.ScreenInput(Caller.Owner(), Input).await?;
+        let Probe = self.ScreenProbe(Caller, &Current.NodeId).await?;
+        let Arguments = json!(ScreenInputCheck {
+            Probe: Probe.clone(),
+            Input: Current.Input,
+        });
+        let Reply = self
+            .DeviceScreenCall(Caller, &Probe, "ScreenInputCheck", Arguments)
+            .await?;
+        ValidateDocument("ScreenInputState", &Reply).map_err(|_| Lost())?;
+        serde_json::from_value(Reply).map_err(|_| Lost())
+    }
+    /// A pause reaches the step under way. Only a person resumes.
+    pub async fn ControlScreenInput(
+        &self,
+        Caller: &Caller,
+        Request: ScreenInputControl,
+    ) -> Result<ScreenInputState> {
+        self.ScreenAccess(Caller)?;
+        Caller.RequireScope(&Scope::PhonesControl)?;
+        let Current = self
+            .Store
+            .ScreenInput(Caller.Owner(), &Request.Target)
+            .await?;
+        let Probe = self.ScreenProbe(Caller, &Current.NodeId).await?;
+        let Arguments = json!(ScreenInputHandoff {
+            Probe: Probe.clone(),
+            Input: Current.Input,
+            Order: Request.Order,
+        });
+        let Reply = self
+            .DeviceScreenCall(Caller, &Probe, "ScreenInputHandoff", Arguments)
+            .await?;
+        ValidateDocument("ScreenInputState", &Reply).map_err(|_| Lost())?;
+        serde_json::from_value(Reply).map_err(|_| Lost())
+    }
+    /// Measures where the computer's screens lie. The pointer moves and nothing is pressed.
+    pub async fn CalibrateScreens(
+        &self,
+        Caller: &Caller,
+        Input: &ScreenInputRef,
+    ) -> Result<ScreenTargets> {
+        self.ScreenAccess(Caller)?;
+        Caller.RequireScope(&Scope::PhonesControl)?;
+        Caller.RequireScope(&Scope::ApprovalsWrite)?;
+        let Owner = Caller.Owner();
+        let Current = self.Store.ScreenInput(Owner, Input).await?;
+        let Screens = self.Store.MeasurableScreens(Owner, &Current).await?;
+        if Screens.is_empty() {
+            return Err(Fault::New("Phone.Offline", "Screen unavailable: Source")
+                .Param("Capability", "Source"));
+        }
+        let Probe = self.ScreenProbe(Caller, &Current.NodeId).await?;
+        let Arguments = json!(ScreenCalibration {
+            Probe: Probe.clone(),
+            Input: Current.clone(),
+            Screens,
+        });
+        let Reply = self
+            .DeviceScreenCall(Caller, &Probe, "ScreenCalibration", Arguments)
+            .await?;
+        ValidateDocument("ScreenPlacements", &Reply).map_err(|_| Lost())?;
+        let Found: ScreenPlacements = serde_json::from_value(Reply).map_err(|_| Lost())?;
+        self.Store
+            .RecordPlacements(Owner, &Current, &Found.Items)
+            .await?;
+        self.Store.ScreenTargets(Owner).await
     }
     pub async fn ReadScreenFrame(
         &self,
@@ -182,7 +339,9 @@ impl WorkspaceService {
         let Probe = self.ScreenProbe(Caller, &Target.NodeId).await?;
         let Arguments = json!(ScreenCapture {
             Probe: Probe.clone(),
-            Configuration: Target.Configuration.clone()
+            Configuration: Target.Configuration.clone(),
+            Readable: None,
+            Shown: None,
         });
         let Reply = self
             .DeviceScreenCall(Caller, &Probe, "ScreenCapture", Arguments)

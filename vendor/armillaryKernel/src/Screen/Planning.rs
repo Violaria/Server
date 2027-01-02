@@ -1,11 +1,13 @@
 use ArmillaryProtocol::{
-    ScreenAction, ScreenCatalog, ScreenComponent, ScreenConfiguration, ScreenRole,
+    ScreenAction, ScreenArea, ScreenCatalog, ScreenComponent, ScreenConfiguration, ScreenInput,
+    ScreenPlacement, ScreenRole,
 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
     InvalidConfiguration,
     Timeout,
     Source,
+    Sound,
     Input,
     Extra,
     Touch,
@@ -21,6 +23,82 @@ pub enum Missing {
     InputMethod,
     Calibration,
     Target,
+    /// The computer shows something that only the person there may operate.
+    Protected,
+}
+
+/// Where a picture lies on the desktop of the computer that shows it, as its
+/// system tells, in millionths of that desktop. Empty when nobody tells.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DesktopPart {
+    pub Left: u32,
+    pub Top: u32,
+    pub Width: u32,
+    pub Height: u32,
+}
+impl DesktopPart {
+    pub const Whole: u32 = 1_000_000;
+    /// Within is the whole desktop and Part one screen of it, both as left,
+    /// top, width and height in the system's own units.
+    pub fn Of(Part: [i64; 4], Within: [i64; 4]) -> Option<Self> {
+        let Share = |Value: i64, Size: i64| {
+            let Scaled = Value.checked_mul(Self::Whole.into())?.checked_div(Size)?;
+            u32::try_from(Scaled).ok().filter(|At| *At <= Self::Whole)
+        };
+        let Axis = |Near: usize, Size: usize| {
+            let Start = Share(Part[Near] - Within[Near], Within[Size])?;
+            let End = Share(Part[Near] - Within[Near] + Part[Size], Within[Size])?;
+            Some((Start, End.checked_sub(Start).filter(|Length| *Length > 0)?))
+        };
+        let ((Left, Width), (Top, Height)) = (Axis(0, 2)?, Axis(1, 3)?);
+        Some(Self {
+            Left,
+            Top,
+            Width,
+            Height,
+        })
+    }
+    pub fn Area(self) -> Option<ScreenArea> {
+        (self != Self::default()).then(|| ScreenArea {
+            Left: self.Left.into(),
+            Top: self.Top.into(),
+            Width: self.Width.into(),
+            Height: self.Height.into(),
+        })
+    }
+}
+impl std::fmt::Display for DesktopPart {
+    fn fmt(&self, To: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            To,
+            "{},{},{},{}",
+            self.Left, self.Top, self.Width, self.Height
+        )
+    }
+}
+impl std::str::FromStr for DesktopPart {
+    type Err = Missing;
+    fn from_str(Text: &str) -> Result<Self, Missing> {
+        let Parts: Vec<u32> = Text
+            .split(',')
+            .map(|Part| Part.parse().map_err(|_| Missing::InvalidConfiguration))
+            .collect::<Result<_, _>>()?;
+        let Fits = |Start: u32, Length: u32| {
+            Length > 0
+                && Start
+                    .checked_add(Length)
+                    .is_some_and(|End| End <= Self::Whole)
+        };
+        match Parts[..] {
+            [Left, Top, Width, Height] if Fits(Left, Width) && Fits(Top, Height) => Ok(Self {
+                Left,
+                Top,
+                Width,
+                Height,
+            }),
+            _ => Err(Missing::InvalidConfiguration),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +118,7 @@ macro_rules! capabilities {
             pub ConsumerKeys:Vec<String>,
         }
         impl Capabilities{
-            fn Read(List:&[ArmillaryProtocol::ScreenCapability])->Result<Self,Missing>{
+            pub fn Read(List:&[ArmillaryProtocol::ScreenCapability])->Result<Self,Missing>{
                 let mut Output=Self::default();
                 for C in List {
                     match C.Name.as_str(){
@@ -68,6 +146,7 @@ macro_rules! capabilities {
 }
 capabilities! {
     AsciiText: bool,
+    UnicodeText: bool,
     DoubleClick: bool,
     KeyboardKeys: u8,
     Contacts: u8,
@@ -91,12 +170,13 @@ capabilities! {
     Applications: bool,
     ResetTimeoutMs: u32,
     Overlay: bool,
-    OperatorTouch: bool,
     Width: u32,
     Height: u32,
     FramesPerSecond: u32,
     MinimumHoldMs: u32,
     MaximumHoldMs: u32,
+    DesktopArea: DesktopPart,
+    SystemDesktop: bool,
 }
 impl Capabilities {
     // Legacy gestures and drivers that use the same bridge share a single
@@ -205,6 +285,7 @@ impl Equipment {
             }
             Key(_) if Input.KeyboardKeys > 0 => Ok(Method::Keyboard),
             Key(_) => Err(Missing::Keyboard),
+            Type(_) if Input.UnicodeText => Ok(Method::Keyboard),
             Type(A)
                 if (Input.AsciiText || Input.KeyboardKeys > 0)
                     && A.Text.bytes().all(|B| (32..=126).contains(&B)) =>
@@ -245,6 +326,31 @@ impl Equipment {
 }
 
 impl Equipment {
+    /// The place of the picture for an input that takes positions on the same
+    /// system's desktop. Any other pair has to be measured.
+    pub fn Located(&self, InputRevision: u64) -> Option<ScreenPlacement> {
+        let Area = self.Source.DesktopArea.Area();
+        Area.filter(|_| self.Input.SystemDesktop)
+            .map(|Area| ScreenPlacement {
+                InputRevision,
+                Area: Some(Area),
+                Walk: None,
+                MaximumError: 0,
+                ErrorLimit: 100,
+            })
+    }
+    /// The same for a screen and the input of its computer in a catalog.
+    pub fn Locate(
+        Catalog: &ScreenCatalog,
+        Screen: &ScreenConfiguration,
+        Input: &ScreenInput,
+    ) -> Result<Option<ScreenPlacement>, Missing> {
+        let Pair = ScreenConfiguration {
+            Input: Input.Input.clone(),
+            ..Screen.clone()
+        };
+        Ok(Self::Select(Catalog, &Pair)?.Located(Input.Revision))
+    }
     pub fn Select(Catalog: &ScreenCatalog, Config: &ScreenConfiguration) -> Result<Self, Missing> {
         let Lookup = |Role: ScreenRole, Part: &ScreenComponent| {
             let Item = Catalog
@@ -319,5 +425,58 @@ mod Tests {
         assert_eq!(Input.Position(&Seeing), Ok(Positioning::Relative));
         Input.CalibrationPending = false;
         assert_eq!(Input.Position(&Blind), Ok(Positioning::Absolute));
+    }
+    #[test]
+    fn ASystemTellsWhereItsOwnScreensLie() {
+        // Three screens side by side, with the primary one in the middle.
+        let Desktop = [-1920, 0, 7680, 2160];
+        let Middle = DesktopPart::Of([0, 0, 3840, 2160], Desktop).unwrap();
+        assert_eq!(Middle.to_string(), "250000,0,500000,1000000");
+        for Outside in [
+            [-1921, 0, 1920, 1080],
+            [5000, 0, 1920, 1080],
+            [0, 0, 0, 1080],
+        ] {
+            assert_eq!(DesktopPart::Of(Outside, Desktop), None);
+        }
+        for Text in [
+            "",
+            "0,0,1",
+            "0,0,0,1",
+            "1,0,1000000,1",
+            "0,0,1,1,1",
+            "a,0,1,1",
+        ] {
+            assert!(Text.parse::<DesktopPart>().is_err(), "{Text}");
+        }
+        let mut Gear = Equipment {
+            Source: Capabilities {
+                DesktopArea: Middle,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            Capabilities::Read(&Gear.Source.Describe()).unwrap(),
+            Gear.Source
+        );
+        assert_eq!(Gear.Located(3), None);
+        Gear.Input.SystemDesktop = true;
+        let Place = Gear.Located(3).unwrap();
+        assert_eq!((Place.InputRevision, Place.MaximumError), (3, 0));
+        assert_eq!(Place.Area.unwrap().Left, 250_000);
+        Gear.Source = Capabilities::default();
+        assert_eq!(Gear.Located(3), None);
+    }
+    #[test]
+    fn OnlyAnInputForAnyTextTypesMoreThanAscii() {
+        let Chinese =
+            serde_json::from_value(serde_json::json!({"Kind":"Type","Text":"\u{6587}\u{5b57}"}));
+        let Chinese = Chinese.unwrap();
+        let mut Gear = Equipment::default();
+        Gear.Input.AsciiText = true;
+        assert_eq!(Gear.Plan(&Chinese), Err(Missing::InputMethod));
+        Gear.Input.UnicodeText = true;
+        assert_eq!(Gear.Plan(&Chinese), Ok(Method::Keyboard));
     }
 }

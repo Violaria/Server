@@ -606,6 +606,7 @@ async fn CancelIsolatedRunPauseResumeAndOriginAuth() {
                     Workflow: None,
                     Input: "no-tool".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 }
             )
@@ -1070,6 +1071,7 @@ async fn RestartPreservesPauseAndRejectsReboundWorkspace() {
                     Workflow: None,
                     Input: "no-tool".into(),
                     AttemptOf: None,
+                    Driven: None,
                     Attachments: None,
                 }
             )
@@ -1117,6 +1119,7 @@ async fn EmbeddedAndHttpHostsShareTranscriptEventsAndIdempotency() {
         Workflow: None,
         Input: "Read".into(),
         AttemptOf: None,
+        Driven: None,
         Attachments: None,
     };
     let LocalRun = Fixture
@@ -1235,6 +1238,7 @@ async fn AcceptedRun(Fixture: &Fixture, Session: &SessionView, Key: &str, Input:
         Workflow: None,
         Input: Input.into(),
         AttemptOf: None,
+        Driven: None,
         Attachments: None,
     };
     let (Caller, _) = Fixture

@@ -24,6 +24,7 @@ impl Request<'_> {
     /// change or an automatic judgment. The preview comes from preparation.
     pub fn OperatorOnly(&self) -> bool {
         ArmillaryServerPorts::Dialogue::Personal(&self.Call.Name)
+            || ArmillaryServerPorts::ScreenImage::Deletes(&self.Call.Name)
             || matches!(self.Preview, Some(ToolPreview::Phone(_)))
     }
 

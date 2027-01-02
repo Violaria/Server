@@ -6,6 +6,18 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The tools whose answer carries one picture of a screen.
+pub fn Shows(Tool: &str) -> bool {
+    matches!(
+        Tool,
+        "PhoneObserve" | "ScreenObserve" | "ScreenOperate" | "ScreenDelete"
+    )
+}
+/// The tools that permanently delete one thing. A person reviews each call.
+pub fn Deletes(Tool: &str) -> bool {
+    matches!(Tool, "PhoneDelete" | "ScreenDelete")
+}
+
 #[derive(Default)]
 pub struct Inbox(Mutex<Option<Image>>);
 
@@ -36,8 +48,10 @@ impl Inbox {
         if Context.Control.Cancel.is_cancelled()
             || Context.Control.IsPaused()
             || Context.ModelTools != NativeTools::ModelToolMode::Authorized
-            || Call.Name != "PhoneObserve"
-            || (Call.Arguments["Locate"].as_str().is_none() && Call.Arguments["Screen"] != true)
+            || !Shows(&Call.Name)
+            || (Call.Name == "PhoneObserve"
+                && Call.Arguments["Locate"].as_str().is_none()
+                && Call.Arguments["Screen"] != true)
             || Bytes.is_empty()
             || Bytes.len() > 524288
         {
@@ -85,6 +99,19 @@ impl Inbox {
         )
     }
 
+    /// The picture of a step for the client that decided it.
+    pub fn Claim(&self, Context: &SessionContext, Result: &ToolResult) -> Option<Vec<u8>> {
+        let Binding = &Context.Snapshot.Binding;
+        self.Read(
+            &Context.SessionId,
+            &Context.RunId,
+            &Binding.Id,
+            Binding.Revision,
+            Result,
+            false,
+        )
+    }
+
     fn Read(
         &self,
         Session: &str,
@@ -106,7 +133,7 @@ impl Inbox {
             || Revision != Current.Model.Revision
             || Result.CallId != Current.Call
             || Result.IsError
-            || Result.Name != "PhoneObserve"
+            || !Shows(&Result.Name)
             || Result.Content["ObservationId"] != Current.Observation
         {
             return None;

@@ -28,6 +28,7 @@ fn Request(Input: &str) -> RunRequest {
         Workflow: None,
         Input: Input.into(),
         AttemptOf: None,
+        Driven: None,
         Attachments: None,
     }
 }

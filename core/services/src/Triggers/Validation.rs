@@ -162,6 +162,7 @@ pub(super) fn RunRequest(Definition: &TriggerDefinition, Payload: &Value) -> Res
         Skill: None,
         Input,
         AttemptOf: None,
+        Driven: None,
         Workflow,
         Attachments: None,
     };
